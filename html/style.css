@@ -67,13 +67,11 @@
     padding:22px 28px 18px;
     border-bottom:1px solid var(--line-soft);
   }
-  .wordmark{
-    font-family:'Fraunces', serif;
-    font-size:22px;
-    font-weight:500;
-    letter-spacing:0.01em;
+  .wordmark-logo{
+    display:block;
+    height:34px;
+    width:auto;
   }
-  .wordmark .dot{ color:var(--glass); }
   .tagline{
     font-size:12.5px;
     color:var(--text-faint);
