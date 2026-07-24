@@ -1,10 +1,12 @@
 // Corner shape: pentagon footprint (a rectangle with one corner sliced off
 // diagonally), for units meant to sit flush in a room corner. The cut is
-// controlled by two independent setbacks (cutX, cutZ) measured along each
-// adjacent edge from the corner — not a fixed 45°, so an extreme ratio
-// between them (e.g. cutZ tiny relative to cutX) gives a shallow, near-flush
-// "14° corner" cut just as easily as a symmetric one. Walls stay vertical;
-// this only reshapes the footprint, not the elevation.
+// specified as the two actual wall lengths you'd buy/cut — sideX (the
+// front-facing wall segment, along X) and sideZ (the right-side wall
+// segment, along Z) — not as "how much gets cut away." That's the
+// dimension a builder actually cares about; not a fixed 45°, either, so an
+// extreme ratio between them (e.g. a short sideZ relative to sideX) gives a
+// shallow, near-flush "14° corner" cut just as easily as a symmetric one.
+// Walls stay vertical; this only reshapes the footprint, not the elevation.
 //
 // Deliberately NOT solved here: the actual joinery angle at the two new
 // pentagon corners (where the corner panel meets the front-infill and
@@ -12,9 +14,12 @@
 // mitering/beveling that seam for a tight fit is on whoever builds it. A
 // future per-part 3D/STEP export is the real fix for that, not this calc.
 
-function clampCuts(width, depth, cutX, cutZ){
-  const cx = Math.min(Math.max(cutX, 0), Math.max(width - 1, 0));
-  const cz = Math.min(Math.max(cutZ, 0), Math.max(depth - 1, 0));
+// cx/cz below are the "setback" the rest of the math is built around
+// (how far the diagonal cuts in from the true corner) — derived from the
+// user-facing sideX/sideZ wall lengths, not entered directly.
+function clampSides(width, depth, sideX, sideZ){
+  const cx = Math.min(Math.max(width - sideX, 0), Math.max(width - 1, 0));
+  const cz = Math.min(Math.max(depth - sideZ, 0), Math.max(depth - 1, 0));
   return { cx, cz };
 }
 
@@ -37,15 +42,15 @@ export const CornerShape = {
   // like the floor socket so they follow the actual cut corner instead of
   // a bounding rectangle (which would leave a stumble hazard past the cut).
   footprint(params){
-    const { width, depth, cutX, cutZ } = params;
-    const { cx, cz } = clampCuts(width, depth, cutX, cutZ);
+    const { width, depth, sideX, sideZ } = params;
+    const { cx, cz } = clampSides(width, depth, sideX, sideZ);
     return footprintPoints(width, depth, cx, cz);
   },
 
   compute(params){
-    const { width, depth, height, thickness, cutX, cutZ, frontGlass, glassOverlap, rateWood, rateGlass } = params;
+    const { width, depth, height, thickness, sideX, sideZ, frontGlass, glassOverlap, rateWood, rateGlass } = params;
     const t = thickness;
-    const { cx, cz } = clampCuts(width, depth, cutX, cutZ);
+    const { cx, cz } = clampSides(width, depth, sideX, sideZ);
     const innerH = Math.max(height - 2*t, 1);
     const diagLen = Math.hypot(cx, cz);
 
@@ -105,7 +110,7 @@ export const CornerShape = {
   render(group, params, result, helpers){
     const { mm, addBox, addPolygon, woodMat, glassMat } = helpers;
     const { width, depth, height, thickness, frontGlass, glassOverlap } = params;
-    const { cx: cx_mm, cz: cz_mm } = clampCuts(width, depth, params.cutX, params.cutZ);
+    const { cx: cx_mm, cz: cz_mm } = clampSides(width, depth, params.sideX, params.sideZ);
     const t = mm(thickness), W = mm(width), D = mm(depth), H = mm(height);
     const cx = mm(cx_mm), cz = mm(cz_mm);
     const innerH = H - 2*t;

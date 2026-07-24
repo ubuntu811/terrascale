@@ -14,7 +14,7 @@ let activeShape = SHAPES.cube;
 const $ = id => document.getElementById(id);
 const inputs = {
   width: $('width'), height: $('height'), depth: $('depth'),
-  thickness: $('thickness'), cutX: $('cutX'), cutZ: $('cutZ'),
+  thickness: $('thickness'), sideX: $('sideX'), sideZ: $('sideZ'),
   frontGlass: $('frontGlass'), vent: $('vent'),
   kick: $('kick'), kickHeight: $('kickHeight'), kickGlass: $('kickGlass'),
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
@@ -58,8 +58,8 @@ function loadFromURL(){
   if(p.has('height')) inputs.height.value = p.get('height');
   if(p.has('depth')) inputs.depth.value = p.get('depth');
   if(p.has('thickness')) inputs.thickness.value = p.get('thickness');
-  if(p.has('cutx')) inputs.cutX.value = p.get('cutx');
-  if(p.has('cutz')) inputs.cutZ.value = p.get('cutz');
+  if(p.has('sidex')) inputs.sideX.value = p.get('sidex');
+  if(p.has('sidez')) inputs.sideZ.value = p.get('sidez');
   if(p.has('glass')) inputs.frontGlass.checked = p.get('glass') === '1';
   if(p.has('vent')) inputs.vent.checked = p.get('vent') === '1';
   if(p.has('kick')) inputs.kick.checked = p.get('kick') === '1';
@@ -92,8 +92,8 @@ function syncURL(){
   p.set('height', inputs.height.value);
   p.set('depth', inputs.depth.value);
   p.set('thickness', inputs.thickness.value);
-  p.set('cutx', inputs.cutX.value);
-  p.set('cutz', inputs.cutZ.value);
+  p.set('sidex', inputs.sideX.value);
+  p.set('sidez', inputs.sideZ.value);
   p.set('glass', inputs.frontGlass.checked ? '1':'0');
   p.set('vent', inputs.vent.checked ? '1':'0');
   p.set('kick', inputs.kick.checked ? '1':'0');
@@ -132,6 +132,12 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0,0,0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
+
+// Once the user manually orbits/pans/zooms, stop re-framing the camera on
+// every recompute (rebuildScene runs on every input change) — otherwise any
+// view you set up gets silently reset the instant you tweak a dimension.
+let viewLocked = false;
+controls.addEventListener('start', () => { viewLocked = true; });
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.65));
 const dir = new THREE.DirectionalLight(0xffffff, 0.9);
@@ -236,11 +242,14 @@ function rebuildScene(params, result){
   scene.add(group);
   scene.add(socketGroup); // stays at floor level regardless of the shape's lift
 
-  // frame camera roughly to size
+  // frame camera roughly to size — but not if the user has already grabbed
+  // the view themselves; clipping planes still need to track scale either way
   const totalH = H + socketLift;
   const maxDim = Math.max(W,totalH,D);
-  controls.target.set(0, totalH/2, 0);
-  camera.position.set(maxDim*1.1, maxDim*0.85, maxDim*1.35);
+  if(!viewLocked){
+    controls.target.set(0, totalH/2, 0);
+    camera.position.set(maxDim*1.1, maxDim*0.85, maxDim*1.35);
+  }
   camera.near = maxDim/100; camera.far = maxDim*50;
   camera.updateProjectionMatrix();
 }
@@ -278,8 +287,8 @@ function currentParams(){
     height: +inputs.height.value,
     depth: +inputs.depth.value,
     thickness: +inputs.thickness.value,
-    cutX: +inputs.cutX.value,
-    cutZ: +inputs.cutZ.value,
+    sideX: +inputs.sideX.value,
+    sideZ: +inputs.sideZ.value,
     frontGlass: inputs.frontGlass.checked,
     vent: inputs.vent.checked,
     kick: inputs.kick.checked,
@@ -389,8 +398,8 @@ width: ${params.width}
 height: ${params.height}
 depth: ${params.depth}
 thickness: ${params.thickness}
-cut_x: ${params.cutX}
-cut_z: ${params.cutZ}
+side_x: ${params.sideX}
+side_z: ${params.sideZ}
 front_glass: ${params.frontGlass}
 vent: ${params.vent}
 kick: ${params.kick}
@@ -479,8 +488,8 @@ $('importFile').addEventListener('change', (e) => {
     if(data.height) inputs.height.value = data.height;
     if(data.depth) inputs.depth.value = data.depth;
     if(data.thickness) inputs.thickness.value = data.thickness;
-    if(data.cut_x) inputs.cutX.value = data.cut_x;
-    if(data.cut_z) inputs.cutZ.value = data.cut_z;
+    if(data.side_x) inputs.sideX.value = data.side_x;
+    if(data.side_z) inputs.sideZ.value = data.side_z;
     if(data.front_glass) inputs.frontGlass.checked = data.front_glass === 'true';
     if(data.vent) inputs.vent.checked = data.vent === 'true';
     if(data.kick) inputs.kick.checked = data.kick === 'true';
