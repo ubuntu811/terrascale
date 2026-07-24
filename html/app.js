@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CubeShape } from './shapes/cube.js';
+
+// ---------- shape registry ----------
+// Each shape module exports { id, label, compute(params), render(group, params, result, helpers) }.
+// compute() is pure (no DOM/THREE) so it stays portable — see memory on why that matters.
+const SHAPES = { cube: CubeShape };
+const activeShape = SHAPES.cube; // only cube has UI wiring so far; picker still shows others as "soon"
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -8,6 +15,7 @@ const inputs = {
   thickness: $('thickness'), frontGlass: $('frontGlass'), vent: $('vent'),
   kick: $('kick'), kickHeight: $('kickHeight'), kickGlass: $('kickGlass'),
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
+  glassOverlap: $('glassOverlap'),
   rateWood: $('rateWood'), rateGlass: $('rateGlass')
 };
 
@@ -25,6 +33,7 @@ function loadFromURL(){
   if(p.has('kickg')) inputs.kickGlass.checked = p.get('kickg') === '1';
   if(p.has('chan')) inputs.channelGlass.checked = p.get('chan') === '1';
   if(p.has('chand')) inputs.channelDepth.value = p.get('chand');
+  if(p.has('overlap')) inputs.glassOverlap.value = p.get('overlap');
   if(p.has('rw')) inputs.rateWood.value = p.get('rw');
   if(p.has('rg')) inputs.rateGlass.value = p.get('rg');
 }
@@ -53,6 +62,7 @@ function syncURL(){
   p.set('kickg', inputs.kickGlass.checked ? '1':'0');
   p.set('chan', inputs.channelGlass.checked ? '1':'0');
   p.set('chand', inputs.channelDepth.value);
+  p.set('overlap', inputs.glassOverlap.value);
   p.set('rw', inputs.rateWood.value);
   p.set('rg', inputs.rateGlass.value);
   try {
@@ -62,83 +72,6 @@ function syncURL(){
   }
 }
 loadFromURL();
-
-// ---------- shared front-face layout (mm) ----------
-// Front face stacks, top to bottom: [vent strip] [openable glass, in channel] [kick panel].
-// The kick panel is a fixed, non-opening panel so substrate/soil doesn't spill out
-// every time the glass is opened. Both the BOM calc and the 3D render read this
-// same function so the numbers can never drift apart.
-function frontLayout(innerW, innerH, p){
-  const ventH = p.vent ? 30 : 0;
-  const kickH = p.kick ? Math.min(Math.max(p.kickHeight, 0), innerH) : 0;
-  const midH  = Math.max(innerH - ventH - kickH, 1);
-  const midY  = (kickH - ventH) / 2;      // center of the openable zone, relative to front center
-  const ventY = innerH/2 - ventH/2;
-  const kickY = -innerH/2 + kickH/2;
-  const cd    = p.channelGlass ? Math.max(p.channelDepth, 0) : 0;
-  const glassW = Math.max(innerW - 2*cd, 1);
-  const glassH = Math.max(midH - 2*cd, 1);
-  return { ventH, kickH, midH, midY, ventY, kickY, glassW, glassH, cd };
-}
-
-// ---------- formula module: cube ----------
-function computeCube(params){
-  const {width, height, depth, thickness, frontGlass, vent, kick, kickHeight, kickGlass,
-         channelGlass, channelDepth, rateWood, rateGlass} = params;
-  const t = thickness;
-  const innerW = Math.max(width - 2*t, 1);
-  const innerH = Math.max(height - 2*t, 1);
-
-  const parts = [];
-  // side panels
-  parts.push({ name:'Side panel', w:depth, h:height, qty:2, material:'wood' });
-  // top / bottom
-  parts.push({ name:'Top panel', w:innerW, h:depth, qty:1, material:'wood' });
-  parts.push({ name:'Bottom panel', w:innerW, h:depth, qty:1, material:'wood' });
-  // back
-  parts.push({ name:'Back panel', w:innerW, h:innerH, qty:1, material:'wood' });
-
-  // front — glass or wood
-  if(frontGlass){
-    const L = frontLayout(innerW, innerH, {vent, kick, kickHeight, channelGlass, channelDepth});
-    if(vent){
-      parts.push({ name:'Ventilation strip', w:innerW, h:L.ventH, qty:1, material:'wood' });
-    }
-    if(kick){
-      parts.push({ name:'Kick panel (soil retainer)', w:innerW, h:L.kickH, qty:1, material: kickGlass ? 'glass' : 'wood' });
-    }
-    // Glass sits inside a channel/track on every side it's captured by — the
-    // opening is the visible size, but the pane itself must be smaller by the
-    // channel's insertion depth on each edge, or it won't seat in the groove.
-    parts.push({ name:'Front glass pane', w:L.glassW, h:L.glassH, qty:1, material:'glass' });
-    if(L.cd > 0){
-      const runLength = 2*innerW + 2*L.midH; // perimeter of the openable zone the track follows
-      parts.push({ name:'Glass channel track', w:runLength, h:null, qty:1, material:'hardware', kind:'length' });
-    }
-  } else {
-    parts.push({ name:'Front panel', w:innerW, h:innerH, qty:1, material:'wood' });
-  }
-
-  let woodArea = 0, glassArea = 0;
-  for(const p of parts){
-    if(p.kind === 'length') continue; // hardware run-length items aren't priced by area
-    const areaEach = (p.w * p.h) / 1e6; // mm² -> m²
-    const areaTotal = areaEach * p.qty;
-    if(p.material === 'wood') woodArea += areaTotal;
-    else glassArea += areaTotal;
-  }
-  const woodCost = woodArea * rateWood;
-  const glassCost = glassArea * rateGlass;
-  const total = woodCost + glassCost;
-
-  const invalid = innerW <= 0 || innerH <= 0 || (2*t >= width) || (2*t >= height)
-    || (frontGlass && kick && kickHeight >= innerH)
-    || (frontGlass && vent && kick && (30 + kickHeight) >= innerH)
-    || (frontGlass && channelGlass && channelDepth > 0 &&
-        (frontLayout(innerW, innerH, {vent, kick, kickHeight, channelGlass, channelDepth}).midH <= 2*channelDepth));
-
-  return { parts, woodArea, glassArea, woodCost, glassCost, total, invalid };
-}
 
 // ---------- three.js scene ----------
 const wrap = $('canvas-wrap');
@@ -189,61 +122,43 @@ function rebuildScene(params, result){
   scene.remove(group);
   group = new THREE.Group();
 
-  const {width, height, depth, thickness, frontGlass, vent, kick, kickHeight, kickGlass,
-         channelGlass, channelDepth} = params;
-  const t = mm(thickness), W = mm(width), H = mm(height), D = mm(depth);
-  const innerW = W - 2*t, innerH = H - 2*t;
-  const innerW_mm = width - 2*thickness, innerH_mm = height - 2*thickness;
-
-  function addBox(w,h,d,x,y,z,mat,edgeColor){
+  function addBox(w,h,d,x,y,z,mat,edgeColor,rotY){
     const geo = new THREE.BoxGeometry(Math.max(w,0.001), Math.max(h,0.001), Math.max(d,0.001));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x,y,z);
+    if(rotY) mesh.rotation.y = rotY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.position.set(x,y,z);
+    if(rotY) line.rotation.y = rotY;
     group.add(mesh);
     group.add(line);
   }
 
-  // sides
-  addBox(t, H, D, -(W/2 - t/2), 0, 0, woodMat);
-  addBox(t, H, D,  (W/2 - t/2), 0, 0, woodMat);
-  // top / bottom
-  addBox(innerW, t, D, 0,  (H/2 - t/2), 0, woodMat);
-  addBox(innerW, t, D, 0, -(H/2 - t/2), 0, woodMat);
-  // back
-  addBox(innerW, innerH, t, 0, 0, -(D/2 - t/2), woodMat);
-
-  // front — vent (top) / kick panel (bottom, retains substrate) / openable glass (middle)
-  if(frontGlass){
-    const L = frontLayout(innerW_mm, innerH_mm, {vent, kick, kickHeight, channelGlass, channelDepth});
-    const frontZ = D/2 - t/2;
-
-    if(vent){
-      addBox(innerW, mm(L.ventH), t, 0, mm(L.ventY), frontZ, woodMat);
-    }
-    if(kick){
-      addBox(innerW, mm(L.kickH), t, 0, mm(L.kickY), frontZ,
-        kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined);
-    }
-
-    const midY = mm(L.midY), midH = mm(L.midH), cd = mm(L.cd);
-    if(L.cd > 0){
-      // channel track frame — thin strips ringing the openable zone the glass seats into
-      const trackDepth = t * 0.8;
-      const trackZ = D/2 - trackDepth/2;
-      addBox(innerW, cd, trackDepth, 0, midY + midH/2 - cd/2, trackZ, trackMat); // top
-      addBox(innerW, cd, trackDepth, 0, midY - midH/2 + cd/2, trackZ, trackMat); // bottom
-      addBox(cd, midH - 2*cd, trackDepth, -(innerW/2 - cd/2), midY, trackZ, trackMat); // left
-      addBox(cd, midH - 2*cd, trackDepth, (innerW/2 - cd/2), midY, trackZ, trackMat); // right
-    }
-    addBox(mm(L.glassW), mm(L.glassH), mm(4), 0, midY, frontZ, glassMat, 0x6FA8A0);
-  } else {
-    addBox(innerW, innerH, t, 0, 0, (D/2 - t/2), woodMat);
+  // Flat panel from an arbitrary polygon footprint (XZ, meters), extruded by
+  // thicknessM and centered on centerY — used for non-rectangular top/bottom
+  // panels (e.g. the corner shape's pentagon) that addBox can't express.
+  function addPolygon(points, thicknessM, centerY, mat, edgeColor){
+    const shape = new THREE.Shape();
+    shape.moveTo(points[0][0], points[0][1]);
+    for(let i=1;i<points.length;i++) shape.lineTo(points[i][0], points[i][1]);
+    shape.lineTo(points[0][0], points[0][1]);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(thicknessM,0.001), bevelEnabled:false });
+    geo.translate(0,0,-thicknessM/2);
+    geo.rotateX(-Math.PI/2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = centerY;
+    const edges = new THREE.EdgesGeometry(geo);
+    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
+    line.position.y = centerY;
+    group.add(mesh);
+    group.add(line);
   }
 
+  activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat });
+
   // box is built centered on y=0; lift it so its bottom rests on the grid (floor) instead of piercing through it
+  const W = mm(params.width), H = mm(params.height), D = mm(params.depth);
   group.position.y = H/2;
   scene.add(group);
 
@@ -295,6 +210,7 @@ function currentParams(){
     kickGlass: inputs.kickGlass.checked,
     channelGlass: inputs.channelGlass.checked,
     channelDepth: +inputs.channelDepth.value,
+    glassOverlap: +inputs.glassOverlap.value,
     rateWood: +inputs.rateWood.value,
     rateGlass: +inputs.rateGlass.value
   };
@@ -304,13 +220,16 @@ let lastParams = null, lastResult = null;
 
 function refresh(){
   const params = currentParams();
-  const result = computeCube(params);
+  const result = activeShape.compute(params);
   lastParams = params; lastResult = result;
 
   const channelActive = params.frontGlass && params.channelGlass;
   $('channelDepthField').style.opacity = channelActive ? '1' : '0.4';
   inputs.channelDepth.disabled = !channelActive;
   inputs.channelGlass.disabled = !params.frontGlass;
+
+  $('glassOverlapField').style.opacity = params.frontGlass ? '1' : '0.4';
+  inputs.glassOverlap.disabled = !params.frontGlass;
 
   const kickActive = params.frontGlass && params.kick;
   $('kickHeightField').style.opacity = kickActive ? '1' : '0.4';
@@ -345,7 +264,8 @@ function refresh(){
   $('receiptMeta').innerHTML =
     `<b>wood</b> ${result.woodArea.toFixed(2)} m² · <b>glass</b> ${result.glassArea.toFixed(2)} m²<br>
      <b>calculated</b> ${ts.slice(0,19).replace('T',' ')} UTC<br>
-     <b>ref</b> #${hash} — recompute to verify`;
+     <b>ref</b> #${hash} — recompute to verify<br>
+     no cookies were harmed (we don't have any)`;
 
   rebuildScene(params, result);
   syncURL();
@@ -363,6 +283,9 @@ function buildMarkdown(params, result, hash){
   const hardwareNote = params.frontGlass && params.channelGlass
     ? `\n> Glass pane assumes a ${params.channelDepth}mm channel/track insertion depth on every side. Confirm against your actual track hardware before ordering — this figure is a placeholder, not a spec from a specific product.\n`
     : '';
+  const overlapNote = params.frontGlass
+    ? `\n> Front glass is two sliding panes overlapping by ${params.glassOverlap}mm in the middle, not one fixed pane — that overlap is real material, already counted in both panes' width above.\n`
+    : '';
 
   return `---
 shape: cube
@@ -377,6 +300,7 @@ kick_height: ${params.kickHeight}
 kick_glass: ${params.kickGlass}
 channel_glass: ${params.channelGlass}
 channel_depth: ${params.channelDepth}
+glass_overlap: ${params.glassOverlap}
 rate_wood: ${params.rateWood}
 rate_glass: ${params.rateGlass}
 ref: ${hash}
@@ -392,7 +316,7 @@ generated: ${new Date().toISOString()}
 | Part | Dimensions | Qty | Material |
 |---|---|---|---|
 ${rows}
-${hardwareNote}
+${hardwareNote}${overlapNote}
 ## Cost estimate
 
 - Wood: ${result.woodArea.toFixed(2)} m² × €${params.rateWood}/m² = €${result.woodCost.toFixed(2)}
@@ -461,6 +385,7 @@ $('importFile').addEventListener('change', (e) => {
     if(data.kick_glass) inputs.kickGlass.checked = data.kick_glass === 'true';
     if(data.channel_glass) inputs.channelGlass.checked = data.channel_glass === 'true';
     if(data.channel_depth) inputs.channelDepth.value = data.channel_depth;
+    if(data.glass_overlap) inputs.glassOverlap.value = data.glass_overlap;
     if(data.rate_wood) inputs.rateWood.value = data.rate_wood;
     if(data.rate_glass) inputs.rateGlass.value = data.rate_glass;
     refresh();
