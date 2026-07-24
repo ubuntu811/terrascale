@@ -1,6 +1,6 @@
 Options +FollowSymLinks
 
-Header always set Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; style-src 'self'; script-src 'self' 'sha256-RDa11lpPgt+2nbaCsAsgUlbm2JFpW2CgZJ2bD5VONZQ='; font-src 'self'; img-src 'self' data:"
+Header always set Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; style-src 'self'; script-src 'self' 'sha256-D2XnioWKWXcIE2epN670TChceWuJD92o/6GT7rIBAsw='; font-src 'self'; img-src 'self' data:"
 
 RewriteEngine On
 

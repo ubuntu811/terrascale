@@ -58,7 +58,7 @@
       <input type="number" id="thickness" value="18" min="3" max="40" step="1">
     </div>
 
-    <h2 class="section-title" style="margin-top:22px;">options</h2>
+    <h2 class="section-title spaced-top">options</h2>
     <div class="toggle-row">
       <span>Front glass pane</span>
       <label class="switch">
@@ -73,7 +73,7 @@
         <span class="slider"></span>
       </label>
     </div>
-    <div class="field" id="kickHeightField" style="margin-top:-4px;">
+    <div class="field pulled-up" id="kickHeightField">
       <label>Kick panel height <span class="unit">mm</span></label>
       <input type="number" id="kickHeight" value="100" min="0" step="10">
     </div>
@@ -91,7 +91,7 @@
         <span class="slider"></span>
       </label>
     </div>
-    <div class="field" id="channelDepthField" style="margin-top:-4px;">
+    <div class="field pulled-up" id="channelDepthField">
       <label>Channel depth (each side) <span class="unit">mm</span></label>
       <input type="number" id="channelDepth" value="8" min="0" max="30" step="1">
     </div>
@@ -104,7 +104,7 @@
     </div>
 
     <div class="rates">
-      <h2 class="section-title" style="margin-bottom:12px;">price rates</h2>
+      <h2 class="section-title tight-bottom">price rates</h2>
       <div class="rate-row">
         <label>Wood €/m²</label>
         <input type="number" id="rateWood" value="45" step="1">
@@ -133,7 +133,7 @@
     <h2 class="section-title">cut list</h2>
     <table class="cutlist">
       <thead>
-        <tr><th>part</th><th>dims (mm)</th><th style="text-align:right;">qty</th></tr>
+        <tr><th>part</th><th>dims (mm)</th><th class="text-right">qty</th></tr>
       </thead>
       <tbody id="cutlistBody"></tbody>
     </table>
@@ -150,9 +150,9 @@
     <div class="actions">
       <button class="btn primary" id="exportBtn">Export cut sheet (.md)</button>
       <button class="btn" id="copyBtn">Copy shareable link</button>
-      <label class="btn" style="text-align:center; display:block;">
+      <label class="btn file-label">
         Import .md
-        <input type="file" id="importFile" accept=".md" style="display:none;">
+        <input type="file" id="importFile" accept=".md" class="hidden">
       </label>
     </div>
     <div class="copied-flag" id="copiedFlag"></div>
@@ -167,8 +167,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "vendor/three/three.module.js",
-    "three/addons/": "vendor/three/addons/"
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
   }
 }
 </script>
