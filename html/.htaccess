@@ -2,6 +2,13 @@ Options +FollowSymLinks
 
 Header always set Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; style-src 'self'; script-src 'self' 'sha256-D2XnioWKWXcIE2epN670TChceWuJD92o/6GT7rIBAsw='; font-src 'self'; img-src 'self' data:"
 
+# The site's actively being iterated on — always revalidate JS/CSS/HTML against
+# ETag/Last-Modified instead of trusting a cached copy, so normal reloads pick
+# up changes without needing a hard-refresh to bypass the cache entirely.
+<FilesMatch "\.(js|css|html)$">
+  Header set Cache-Control "no-cache"
+</FilesMatch>
+
 RewriteEngine On
 
 RewriteCond %{REQUEST_FILENAME} !-f

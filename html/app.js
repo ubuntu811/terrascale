@@ -43,9 +43,24 @@ function setShape(shapeId){
   activeShape = SHAPES[shapeId];
   updateShapeVisibility(shapeId);
 }
+// Sensible starting dimensions per shape — cube's proportions (wide, shallow)
+// don't fit a corner unit (roughly equal legs), so switching shapes resets
+// width/height/depth rather than inheriting whatever the previous shape had.
+const SHAPE_DEFAULTS = {
+  cube:   { width:800, height:500, depth:400 },
+  corner: { width:600, height:400, depth:600 }
+};
 document.querySelectorAll('.shape-chip[data-shape]').forEach(chip => {
   chip.addEventListener('click', () => {
-    setShape(chip.dataset.shape);
+    const shapeId = chip.dataset.shape;
+    if(shapeId === activeShape.id) return; // already selected, don't stomp on edits
+    setShape(shapeId);
+    const d = SHAPE_DEFAULTS[shapeId];
+    if(d){
+      inputs.width.value = d.width;
+      inputs.height.value = d.height;
+      inputs.depth.value = d.depth;
+    }
     refresh();
   });
 });
@@ -160,6 +175,13 @@ const glassMat = new THREE.MeshPhysicalMaterial({
   metalness:0, side: THREE.DoubleSide
 });
 const trackMat = new THREE.MeshStandardMaterial({ color:0xB9C0BC, roughness:0.4, metalness:0.6 });
+// Same wood tone as woodMat, but see-through — flags a panel whose cut
+// isn't fully solved here (e.g. corner's non-mitered diagonal-facing end),
+// so it reads as "needs confirming with whoever's cutting it" rather than
+// looking like an ordinary, fully-specified square-cut piece.
+const flagMat = new THREE.MeshStandardMaterial({
+  color:0xC08650, roughness:0.75, metalness:0.05, transparent:true, opacity:0.5
+});
 
 let group = new THREE.Group();
 let socketGroup = new THREE.Group();
@@ -231,7 +253,7 @@ function rebuildScene(params, result){
   const addBox = makeAddBox(group);
   const addPolygon = makeAddPolygon(group);
 
-  activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat });
+  activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat });
   const socketLift = renderSocket(params, activeShape.footprint(params),
     { mm, addPolygon: makeAddPolygon(socketGroup), woodMat });
 
@@ -381,8 +403,7 @@ function buildMarkdown(params, result, hash){
     return `| ${p.name} | ${dims} | ${p.qty} | ${p.material} |`;
   }).join('\n');
 
-  // channel-track is a cube-only concept for now — corner doesn't model it yet
-  const hardwareNote = activeShape.id === 'cube' && params.frontGlass && params.channelGlass
+  const hardwareNote = params.frontGlass && params.channelGlass
     ? `\n> Glass pane assumes a ${params.channelDepth}mm channel/track insertion depth on every side. Confirm against your actual track hardware before ordering — this figure is a placeholder, not a spec from a specific product.\n`
     : '';
   const overlapNote = params.frontGlass
