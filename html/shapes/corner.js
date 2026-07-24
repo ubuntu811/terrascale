@@ -34,23 +34,6 @@ function footprintPoints(width, depth, cx, cz){
   ];
 }
 
-// Top/bottom panels must stop at the INNER face of the two full-height
-// reference walls (left side, right-side) so they sit between them, same as
-// cube's top/bottom using innerW instead of width — otherwise they run the
-// full outer footprint and physically overlap both side panels by a full
-// wall-thickness. The other three edges (back, front-infill, diagonal) are
-// thin slices the panel rests on top of in Y, same non-overlap logic as
-// cube's back panel, so they stay at the true outer footprint.
-function topBottomPoints(width, depth, cx, cz, t){
-  return [
-    [-(width/2-t), -depth/2],
-    [-(width/2-t),  depth/2],
-    [ width/2-cx,   depth/2],
-    [ width/2-t,    depth/2-cz],
-    [ width/2-t,   -depth/2]
-  ];
-}
-
 function polyArea(pts){
   let a = 0;
   for(let i=0;i<pts.length;i++){
@@ -92,12 +75,12 @@ export const CornerShape = {
     const openH = Math.max(innerH - 2*cd, 1);
 
     const parts = [];
-    // Left side panel is the one full-height, fully-uninset reference member.
-    // The right side panel is uninset only at its back (reference) end — at
-    // its other end it's pulled back by one thickness from the diagonal
-    // joint, same reasoning as the front-infill panel below.
-    parts.push({ name:'Side panel (left)', w:depth, h:height, qty:1, material:'wood' });
-    parts.push({ name:'Side panel (right, cut)', w:Math.max(depth - cz - t, 1), h:height, qty:1, material:'wood' });
+    // Top/bottom are the full-footprint reference members (see below); side
+    // panels are inset in height to fit between them — top caps over the
+    // sides, same reasoning as cube's swap (keeps end grain covered rather
+    // than exposed flush at the top seam).
+    parts.push({ name:'Side panel (left)', w:depth, h:innerH, qty:1, material:'wood' });
+    parts.push({ name:'Side panel (right, cut)', w:Math.max(depth - cz - t, 1), h:innerH, qty:1, material:'wood' });
     // back panel sits between both side panels, inset by t on each end — same as cube.
     parts.push({ name:'Back panel', w:Math.max(width - 2*t, 1), h:innerH, qty:1, material:'wood' });
     // front-infill is inset by t at the left (side-panel) end as usual, AND
@@ -125,9 +108,9 @@ export const CornerShape = {
 
     // Top/bottom are pentagon-shaped — reported as area, not w×h (like the
     // channel track's run-length, this is a "not a simple rectangle" part).
-    // Exact area of the actual inset panel (matches render() precisely,
-    // rather than an outer-footprint approximation).
-    const panelArea = Math.max(polyArea(topBottomPoints(width, depth, cx, cz, t)) / 1e6, 0.01);
+    // They're now the full-footprint reference members (see side panel note
+    // above), so this is just the plain outer pentagon's area.
+    const panelArea = Math.max(polyArea(footprintPoints(width, depth, cx, cz)) / 1e6, 0.01);
     parts.push({ name:'Top panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
     parts.push({ name:'Bottom panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
 
@@ -162,15 +145,15 @@ export const CornerShape = {
     const L = Math.hypot(cx, cz);
     const cd = mm((frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0);
 
-    // left side panel (full length, reference member)
-    addBox(t, H, D, -(W/2 - t/2), 0, 0, woodMat);
-    // right side panel — uninset at its back end, pulled back by t at the
-    // diagonal end (see the matching note in compute()). Uses flagMat
-    // (see-through) because that pulled-back end isn't mitered to the
-    // corner panel's actual angle — flags "confirm this cut" rather than
-    // presenting an unsolved joint as if it were fully specified.
+    // left side panel — inset in height, fits between the top/bottom reference members
+    addBox(t, innerH, D, -(W/2 - t/2), 0, 0, woodMat);
+    // right side panel — pulled back by t at the diagonal end (see the
+    // matching note in compute()). Uses flagMat (see-through) because that
+    // pulled-back end isn't mitered to the corner panel's actual angle —
+    // flags "confirm this cut" rather than presenting an unsolved joint as
+    // if it were fully specified.
     const rightLen = (D - cz) - t;
-    addBox(t, H, rightLen, (W/2 - t/2), 0, -(cz + t)/2, flagMat, undefined);
+    addBox(t, innerH, rightLen, (W/2 - t/2), 0, -(cz + t)/2, flagMat, undefined);
     // back panel — inset between both side panels
     addBox(W - 2*t, innerH, t, 0, 0, -(D/2 - t/2), woodMat);
     // front infill — inset at the left (side-panel) end, pulled back by t
@@ -217,8 +200,8 @@ export const CornerShape = {
       addBox(L, innerH, t, midX, 0, midZ, flagMat, undefined, rotY);
     }
 
-    // top / bottom — inset between the two reference side walls, matching compute()
-    const pts = topBottomPoints(width, depth, cx_mm, cz_mm, thickness).map(([x,z]) => [mm(x), mm(z)]);
+    // top / bottom — full outer footprint, cap over the side panels
+    const pts = footprintPoints(width, depth, cx_mm, cz_mm).map(([x,z]) => [mm(x), mm(z)]);
     addPolygon(pts, t, H/2 - t/2, woodMat);
     addPolygon(pts, t, -(H/2 - t/2), woodMat);
   }

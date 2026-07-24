@@ -46,11 +46,15 @@ export const CubeShape = {
     const innerH = Math.max(height - 2*t, 1);
 
     const parts = [];
-    // side panels
-    parts.push({ name:'Side panel', w:depth, h:height, qty:2, material:'wood' });
+    // Top/bottom are now the full-width reference members, sides fit between
+    // them (inset in height) — top caps over the sides rather than sides
+    // reaching flush with the top, so end grain on the side panels stays
+    // tucked under cover instead of exposed at the seam where condensation
+    // would run.
+    parts.push({ name:'Side panel', w:depth, h:innerH, qty:2, material:'wood' });
     // top / bottom
-    parts.push({ name:'Top panel', w:innerW, h:depth, qty:1, material:'wood' });
-    parts.push({ name:'Bottom panel', w:innerW, h:depth, qty:1, material:'wood' });
+    parts.push({ name:'Top panel', w:width, h:depth, qty:1, material:'wood' });
+    parts.push({ name:'Bottom panel', w:width, h:depth, qty:1, material:'wood' });
     // back
     parts.push({ name:'Back panel', w:innerW, h:innerH, qty:1, material:'wood' });
 
@@ -112,12 +116,12 @@ export const CubeShape = {
     const innerW = W - 2*t, innerH = H - 2*t;
     const innerW_mm = width - 2*thickness, innerH_mm = height - 2*thickness;
 
-    // sides
-    addBox(t, H, D, -(W/2 - t/2), 0, 0, woodMat);
-    addBox(t, H, D,  (W/2 - t/2), 0, 0, woodMat);
-    // top / bottom
-    addBox(innerW, t, D, 0,  (H/2 - t/2), 0, woodMat);
-    addBox(innerW, t, D, 0, -(H/2 - t/2), 0, woodMat);
+    // sides — inset in height, fit between the top/bottom reference members
+    addBox(t, innerH, D, -(W/2 - t/2), 0, 0, woodMat);
+    addBox(t, innerH, D,  (W/2 - t/2), 0, 0, woodMat);
+    // top / bottom — full width, cap over the sides
+    addBox(W, t, D, 0,  (H/2 - t/2), 0, woodMat);
+    addBox(W, t, D, 0, -(H/2 - t/2), 0, woodMat);
     // back
     addBox(innerW, innerH, t, 0, 0, -(D/2 - t/2), woodMat);
 

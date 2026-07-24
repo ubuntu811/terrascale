@@ -154,6 +154,26 @@ controls.dampingFactor = 0.08;
 let viewLocked = false;
 controls.addEventListener('start', () => { viewLocked = true; });
 
+// WASD panning, muscle-memory-compatible with any game/CAD viewport.
+// Scroll wheel stays zoom (OrbitControls' default, untouched) — this is
+// purely additive. Canvas needs tabindex to receive key events at all;
+// focus on hover so it activates without an explicit click first.
+renderer.domElement.tabIndex = 0;
+renderer.domElement.style.outline = 'none';
+wrap.addEventListener('mouseenter', () => renderer.domElement.focus());
+controls.keys = { LEFT: 'KeyA', UP: 'KeyW', RIGHT: 'KeyD', BOTTOM: 'KeyS' };
+controls.listenToKeyEvents(renderer.domElement);
+
+// Q/E for vertical pan — OrbitControls' own key panning only covers the
+// four WASD directions, nothing moves purely along world Y.
+renderer.domElement.addEventListener('keydown', (e) => {
+  if(e.code !== 'KeyQ' && e.code !== 'KeyE') return;
+  const step = mm(20) * (e.code === 'KeyQ' ? -1 : 1);
+  camera.position.y += step;
+  controls.target.y += step;
+  viewLocked = true;
+});
+
 scene.add(new THREE.AmbientLight(0xffffff, 0.65));
 const dir = new THREE.DirectionalLight(0xffffff, 0.9);
 dir.position.set(2,3,2);
