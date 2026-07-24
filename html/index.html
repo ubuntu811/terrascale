@@ -4,9 +4,43 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>terra-scale — configure the box, not the guesswork</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+  @font-face{
+    font-family:'Fraunces'; font-style:normal; font-weight:400;
+    font-display:swap; src:url(fonts/fraunces-variable.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'Fraunces'; font-style:normal; font-weight:500;
+    font-display:swap; src:url(fonts/fraunces-variable.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'Fraunces'; font-style:normal; font-weight:600;
+    font-display:swap; src:url(fonts/fraunces-variable.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono'; font-style:normal; font-weight:400;
+    font-display:swap; src:url(fonts/ibm-plex-mono-400.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono'; font-style:normal; font-weight:500;
+    font-display:swap; src:url(fonts/ibm-plex-mono-500.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono'; font-style:normal; font-weight:600;
+    font-display:swap; src:url(fonts/ibm-plex-mono-600.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'Inter'; font-style:normal; font-weight:400;
+    font-display:swap; src:url(fonts/inter-variable.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'Inter'; font-style:normal; font-weight:500;
+    font-display:swap; src:url(fonts/inter-variable.woff2) format('woff2');
+  }
+  @font-face{
+    font-family:'Inter'; font-style:normal; font-weight:600;
+    font-display:swap; src:url(fonts/inter-variable.woff2) format('woff2');
+  }
   :root{
     --bg:            #12181A;
     --bg-raised:     #1A2225;
@@ -442,8 +476,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "vendor/three/three.module.js",
+    "three/addons/": "vendor/three/addons/"
   }
 }
 </script>
