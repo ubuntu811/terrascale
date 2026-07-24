@@ -18,9 +18,29 @@ function clampCuts(width, depth, cutX, cutZ){
   return { cx, cz };
 }
 
+// Outer pentagon vertices (XZ, mm), corner cut at the +X,+Z corner
+function footprintPoints(width, depth, cx, cz){
+  return [
+    [-width/2, -depth/2],
+    [-width/2,  depth/2],
+    [ width/2-cx, depth/2],
+    [ width/2, depth/2-cz],
+    [ width/2, -depth/2]
+  ];
+}
+
 export const CornerShape = {
   id: 'corner',
   label: 'Corner',
+
+  // See cube.js's footprint() — same contract, used by shared accessories
+  // like the floor socket so they follow the actual cut corner instead of
+  // a bounding rectangle (which would leave a stumble hazard past the cut).
+  footprint(params){
+    const { width, depth, cutX, cutZ } = params;
+    const { cx, cz } = clampCuts(width, depth, cutX, cutZ);
+    return footprintPoints(width, depth, cx, cz);
+  },
 
   compute(params){
     const { width, depth, height, thickness, cutX, cutZ, frontGlass, glassOverlap, rateWood, rateGlass } = params;
@@ -92,11 +112,7 @@ export const CornerShape = {
     const L = Math.hypot(cx, cz);
 
     // outer pentagon vertices in the XZ plane (meters), corner cut at +X,+Z
-    const P1 = [-W/2, -D/2];
-    const P2 = [-W/2,  D/2];
-    const P3 = [ W/2-cx, D/2];
-    const P4 = [ W/2, D/2-cz];
-    const P5 = [ W/2, -D/2];
+    const [P1, P2, P3, P4, P5] = footprintPoints(width, depth, cx_mm, cz_mm).map(([x,z]) => [mm(x), mm(z)]);
 
     // left side panel (full length, reference member)
     addBox(t, H, D, -(W/2 - t/2), 0, 0, woodMat);

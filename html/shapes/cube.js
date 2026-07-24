@@ -25,6 +25,19 @@ export const CubeShape = {
   id: 'cube',
   label: 'Cube',
 
+  // Outer footprint in the XZ plane (mm) — used by shared accessories like
+  // the floor socket, which need to know the shape's outline without caring
+  // about its internal wall/glass layout.
+  footprint(params){
+    const { width, depth } = params;
+    return [
+      [-width/2, -depth/2],
+      [-width/2,  depth/2],
+      [ width/2,  depth/2],
+      [ width/2, -depth/2]
+    ];
+  },
+
   compute(params){
     const {width, height, depth, thickness, frontGlass, vent, kick, kickHeight, kickGlass,
            channelGlass, channelDepth, glassOverlap, rateWood, rateGlass} = params;

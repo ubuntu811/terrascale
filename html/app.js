@@ -1,31 +1,65 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CubeShape } from './shapes/cube.js';
+import { CornerShape } from './shapes/corner.js';
+import { computeSocket, renderSocket } from './shapes/socket.js';
 
 // ---------- shape registry ----------
 // Each shape module exports { id, label, compute(params), render(group, params, result, helpers) }.
 // compute() is pure (no DOM/THREE) so it stays portable — see memory on why that matters.
-const SHAPES = { cube: CubeShape };
-const activeShape = SHAPES.cube; // only cube has UI wiring so far; picker still shows others as "soon"
+const SHAPES = { cube: CubeShape, corner: CornerShape };
+let activeShape = SHAPES.cube;
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
 const inputs = {
   width: $('width'), height: $('height'), depth: $('depth'),
-  thickness: $('thickness'), frontGlass: $('frontGlass'), vent: $('vent'),
+  thickness: $('thickness'), cutX: $('cutX'), cutZ: $('cutZ'),
+  frontGlass: $('frontGlass'), vent: $('vent'),
   kick: $('kick'), kickHeight: $('kickHeight'), kickGlass: $('kickGlass'),
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
   glassOverlap: $('glassOverlap'),
+  socket: $('socket'), socketHeight: $('socketHeight'), socketInset: $('socketInset'),
   rateWood: $('rateWood'), rateGlass: $('rateGlass')
 };
+
+// ---------- shape switching ----------
+// Fields tagged data-shape="x" (chips included) only make sense for that one
+// shape; everything untagged is shared across all shapes (dimensions, glass
+// overlap, rates). currentParams() still reads every input regardless of
+// which shape is active — harmless, since each shape's compute() only
+// destructures the fields it actually uses.
+function updateShapeVisibility(shapeId){
+  document.querySelectorAll('[data-shape]').forEach(el => {
+    if(el.classList.contains('shape-chip')){
+      el.classList.toggle('active', el.dataset.shape === shapeId);
+    } else {
+      el.style.display = (el.dataset.shape === shapeId) ? '' : 'none';
+    }
+  });
+}
+function setShape(shapeId){
+  if(!SHAPES[shapeId]) return;
+  activeShape = SHAPES[shapeId];
+  updateShapeVisibility(shapeId);
+}
+document.querySelectorAll('.shape-chip[data-shape]').forEach(chip => {
+  chip.addEventListener('click', () => {
+    setShape(chip.dataset.shape);
+    refresh();
+  });
+});
 
 // ---------- state from URL ----------
 function loadFromURL(){
   const p = new URLSearchParams(location.search);
+  setShape(p.get('shape') || 'cube'); // also establishes initial field visibility
   if(p.has('width')) inputs.width.value = p.get('width');
   if(p.has('height')) inputs.height.value = p.get('height');
   if(p.has('depth')) inputs.depth.value = p.get('depth');
   if(p.has('thickness')) inputs.thickness.value = p.get('thickness');
+  if(p.has('cutx')) inputs.cutX.value = p.get('cutx');
+  if(p.has('cutz')) inputs.cutZ.value = p.get('cutz');
   if(p.has('glass')) inputs.frontGlass.checked = p.get('glass') === '1';
   if(p.has('vent')) inputs.vent.checked = p.get('vent') === '1';
   if(p.has('kick')) inputs.kick.checked = p.get('kick') === '1';
@@ -34,6 +68,9 @@ function loadFromURL(){
   if(p.has('chan')) inputs.channelGlass.checked = p.get('chan') === '1';
   if(p.has('chand')) inputs.channelDepth.value = p.get('chand');
   if(p.has('overlap')) inputs.glassOverlap.value = p.get('overlap');
+  if(p.has('sock')) inputs.socket.checked = p.get('sock') === '1';
+  if(p.has('sockh')) inputs.socketHeight.value = p.get('sockh');
+  if(p.has('socki')) inputs.socketInset.value = p.get('socki');
   if(p.has('rw')) inputs.rateWood.value = p.get('rw');
   if(p.has('rg')) inputs.rateGlass.value = p.get('rg');
 }
@@ -50,11 +87,13 @@ const canSyncURL = (() => {
 function syncURL(){
   if(!canSyncURL) return;
   const p = new URLSearchParams();
-  p.set('shape','cube');
+  p.set('shape', activeShape.id);
   p.set('width', inputs.width.value);
   p.set('height', inputs.height.value);
   p.set('depth', inputs.depth.value);
   p.set('thickness', inputs.thickness.value);
+  p.set('cutx', inputs.cutX.value);
+  p.set('cutz', inputs.cutZ.value);
   p.set('glass', inputs.frontGlass.checked ? '1':'0');
   p.set('vent', inputs.vent.checked ? '1':'0');
   p.set('kick', inputs.kick.checked ? '1':'0');
@@ -63,6 +102,9 @@ function syncURL(){
   p.set('chan', inputs.channelGlass.checked ? '1':'0');
   p.set('chand', inputs.channelDepth.value);
   p.set('overlap', inputs.glassOverlap.value);
+  p.set('sock', inputs.socket.checked ? '1':'0');
+  p.set('sockh', inputs.socketHeight.value);
+  p.set('socki', inputs.socketInset.value);
   p.set('rw', inputs.rateWood.value);
   p.set('rg', inputs.rateGlass.value);
   try {
@@ -114,15 +156,17 @@ const glassMat = new THREE.MeshPhysicalMaterial({
 const trackMat = new THREE.MeshStandardMaterial({ color:0xB9C0BC, roughness:0.4, metalness:0.6 });
 
 let group = new THREE.Group();
+let socketGroup = new THREE.Group();
 scene.add(group);
+scene.add(socketGroup);
 
 function mm(v){ return v/1000; } // mm -> meters
 
-function rebuildScene(params, result){
-  scene.remove(group);
-  group = new THREE.Group();
-
-  function addBox(w,h,d,x,y,z,mat,edgeColor,rotY){
+// Bound to a specific THREE.Group so the same box-drawing logic can target
+// either the shape's own group (which gets lifted to sit on the socket) or
+// the socket's group (which always stays at floor level).
+function makeAddBox(targetGroup){
+  return function addBox(w,h,d,x,y,z,mat,edgeColor,rotY){
     const geo = new THREE.BoxGeometry(Math.max(w,0.001), Math.max(h,0.001), Math.max(d,0.001));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x,y,z);
@@ -131,40 +175,71 @@ function rebuildScene(params, result){
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
-    group.add(mesh);
-    group.add(line);
-  }
+    targetGroup.add(mesh);
+    targetGroup.add(line);
+  };
+}
 
-  // Flat panel from an arbitrary polygon footprint (XZ, meters), extruded by
-  // thicknessM and centered on centerY — used for non-rectangular top/bottom
-  // panels (e.g. the corner shape's pentagon) that addBox can't express.
-  function addPolygon(points, thicknessM, centerY, mat, edgeColor){
+// Flat panel from an arbitrary polygon footprint (XZ, meters), extruded by
+// thicknessM and centered on centerY — used for non-rectangular top/bottom
+// panels (e.g. the corner shape's pentagon) that addBox can't express, and
+// for the socket ring (an outer polygon with an inner one punched out).
+function makeAddPolygon(targetGroup){
+  return function addPolygon(points, thicknessM, centerY, mat, edgeColor, holePoints){
     const shape = new THREE.Shape();
     shape.moveTo(points[0][0], points[0][1]);
     for(let i=1;i<points.length;i++) shape.lineTo(points[i][0], points[i][1]);
     shape.lineTo(points[0][0], points[0][1]);
+    if(holePoints){
+      const hole = new THREE.Path();
+      hole.moveTo(holePoints[0][0], holePoints[0][1]);
+      for(let i=1;i<holePoints.length;i++) hole.lineTo(holePoints[i][0], holePoints[i][1]);
+      hole.lineTo(holePoints[0][0], holePoints[0][1]);
+      shape.holes.push(hole);
+    }
     const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(thicknessM,0.001), bevelEnabled:false });
     geo.translate(0,0,-thicknessM/2);
-    geo.rotateX(-Math.PI/2);
+    // rotateX(+PI/2), not -PI/2: a true rotation swapping Y<->Z must flip one
+    // sign to stay a rotation (not a mirror) — this choice keeps local Y
+    // (our Z-coordinate) unflipped in world space, which is what every caller's
+    // point arrays assume. Getting this backwards silently mirrors any
+    // asymmetric footprint (invisible on cube's symmetric rectangle, very
+    // visible on corner's pentagon) — see memory on this exact bug.
+    geo.rotateX(Math.PI/2);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.position.y = centerY;
-    group.add(mesh);
-    group.add(line);
-  }
+    targetGroup.add(mesh);
+    targetGroup.add(line);
+  };
+}
+
+function rebuildScene(params, result){
+  scene.remove(group);
+  group = new THREE.Group();
+  scene.remove(socketGroup);
+  socketGroup = new THREE.Group();
+
+  const addBox = makeAddBox(group);
+  const addPolygon = makeAddPolygon(group);
 
   activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat });
+  const socketLift = renderSocket(params, activeShape.footprint(params),
+    { mm, addPolygon: makeAddPolygon(socketGroup), woodMat });
 
-  // box is built centered on y=0; lift it so its bottom rests on the grid (floor) instead of piercing through it
+  // box is built centered on y=0; lift it above the socket (if any) so its
+  // bottom rests on top of the socket instead of piercing through the grid
   const W = mm(params.width), H = mm(params.height), D = mm(params.depth);
-  group.position.y = H/2;
+  group.position.y = H/2 + socketLift;
   scene.add(group);
+  scene.add(socketGroup); // stays at floor level regardless of the shape's lift
 
   // frame camera roughly to size
-  const maxDim = Math.max(W,H,D);
-  controls.target.set(0, H/2, 0);
+  const totalH = H + socketLift;
+  const maxDim = Math.max(W,totalH,D);
+  controls.target.set(0, totalH/2, 0);
   camera.position.set(maxDim*1.1, maxDim*0.85, maxDim*1.35);
   camera.near = maxDim/100; camera.far = maxDim*50;
   camera.updateProjectionMatrix();
@@ -203,6 +278,8 @@ function currentParams(){
     height: +inputs.height.value,
     depth: +inputs.depth.value,
     thickness: +inputs.thickness.value,
+    cutX: +inputs.cutX.value,
+    cutZ: +inputs.cutZ.value,
     frontGlass: inputs.frontGlass.checked,
     vent: inputs.vent.checked,
     kick: inputs.kick.checked,
@@ -211,6 +288,9 @@ function currentParams(){
     channelGlass: inputs.channelGlass.checked,
     channelDepth: +inputs.channelDepth.value,
     glassOverlap: +inputs.glassOverlap.value,
+    socket: inputs.socket.checked,
+    socketHeight: +inputs.socketHeight.value,
+    socketInset: +inputs.socketInset.value,
     rateWood: +inputs.rateWood.value,
     rateGlass: +inputs.rateGlass.value
   };
@@ -221,6 +301,11 @@ let lastParams = null, lastResult = null;
 function refresh(){
   const params = currentParams();
   const result = activeShape.compute(params);
+  const socket = computeSocket(params, activeShape.footprint(params));
+  result.parts = [...result.parts, ...socket.parts];
+  result.woodArea += socket.woodArea;
+  result.woodCost += socket.woodCost;
+  result.total += socket.woodCost;
   lastParams = params; lastResult = result;
 
   const channelActive = params.frontGlass && params.channelGlass;
@@ -230,6 +315,11 @@ function refresh(){
 
   $('glassOverlapField').style.opacity = params.frontGlass ? '1' : '0.4';
   inputs.glassOverlap.disabled = !params.frontGlass;
+
+  $('socketHeightField').style.opacity = params.socket ? '1' : '0.4';
+  inputs.socketHeight.disabled = !params.socket;
+  $('socketInsetField').style.opacity = params.socket ? '1' : '0.4';
+  inputs.socketInset.disabled = !params.socket;
 
   const kickActive = params.frontGlass && params.kick;
   $('kickHeightField').style.opacity = kickActive ? '1' : '0.4';
@@ -242,8 +332,8 @@ function refresh(){
   body.innerHTML = '';
   for(const p of result.parts){
     const tr = document.createElement('tr');
-    const dims = p.kind === 'length'
-      ? `${Math.round(p.w)} mm run`
+    const dims = p.kind === 'length' ? `${Math.round(p.w)} mm run`
+      : p.kind === 'area' ? `${p.area.toFixed(2)} m²`
       : `${Math.round(p.w)} × ${Math.round(p.h)}`;
     tr.innerHTML = `
       <td class="part"><span class="swatch ${p.material}"></span>${p.name}</td>
@@ -276,23 +366,31 @@ Object.values(inputs).forEach(el => el.addEventListener('input', refresh));
 // ---------- export .md ----------
 function buildMarkdown(params, result, hash){
   const rows = result.parts.map(p => {
-    const dims = p.kind === 'length' ? `${Math.round(p.w)} mm run` : `${Math.round(p.w)} × ${Math.round(p.h)} mm`;
+    const dims = p.kind === 'length' ? `${Math.round(p.w)} mm run`
+      : p.kind === 'area' ? `${p.area.toFixed(2)} m²`
+      : `${Math.round(p.w)} × ${Math.round(p.h)} mm`;
     return `| ${p.name} | ${dims} | ${p.qty} | ${p.material} |`;
   }).join('\n');
 
-  const hardwareNote = params.frontGlass && params.channelGlass
+  // channel-track is a cube-only concept for now — corner doesn't model it yet
+  const hardwareNote = activeShape.id === 'cube' && params.frontGlass && params.channelGlass
     ? `\n> Glass pane assumes a ${params.channelDepth}mm channel/track insertion depth on every side. Confirm against your actual track hardware before ordering — this figure is a placeholder, not a spec from a specific product.\n`
     : '';
   const overlapNote = params.frontGlass
     ? `\n> Front glass is two sliding panes overlapping by ${params.glassOverlap}mm in the middle, not one fixed pane — that overlap is real material, already counted in both panes' width above.\n`
     : '';
+  const cornerNote = activeShape.id === 'corner'
+    ? `\n> Corner cut is ${result.angleFromFront.toFixed(1)}° off the front wall / ${result.angleFromRight.toFixed(1)}° off the side wall. The joint where the corner panel meets the front-infill and side panels isn't mitered here — that angle-cutting is on whoever builds it (see the module notes if you're curious why).\n`
+    : '';
 
   return `---
-shape: cube
+shape: ${activeShape.id}
 width: ${params.width}
 height: ${params.height}
 depth: ${params.depth}
 thickness: ${params.thickness}
+cut_x: ${params.cutX}
+cut_z: ${params.cutZ}
 front_glass: ${params.frontGlass}
 vent: ${params.vent}
 kick: ${params.kick}
@@ -301,6 +399,9 @@ kick_glass: ${params.kickGlass}
 channel_glass: ${params.channelGlass}
 channel_depth: ${params.channelDepth}
 glass_overlap: ${params.glassOverlap}
+socket: ${params.socket}
+socket_height: ${params.socketHeight}
+socket_inset: ${params.socketInset}
 rate_wood: ${params.rateWood}
 rate_glass: ${params.rateGlass}
 ref: ${hash}
@@ -309,14 +410,14 @@ generated: ${new Date().toISOString()}
 
 # terra-scale cut sheet
 
-**Shape:** Cube · ${params.width} × ${params.height} × ${params.depth} mm, ${params.thickness} mm panels
+**Shape:** ${activeShape.label} · ${params.width} × ${params.height} × ${params.depth} mm, ${params.thickness} mm panels
 
 ## Cut list
 
 | Part | Dimensions | Qty | Material |
 |---|---|---|---|
 ${rows}
-${hardwareNote}${overlapNote}
+${hardwareNote}${overlapNote}${cornerNote}
 ## Cost estimate
 
 - Wood: ${result.woodArea.toFixed(2)} m² × €${params.rateWood}/m² = €${result.woodCost.toFixed(2)}
@@ -326,10 +427,9 @@ ${hardwareNote}${overlapNote}
 
 ## Assembly order
 
-1. Attach both side panels to the bottom panel.
-2. Attach the back panel.
-3. Attach the top panel.
-4. Fit the front (glass or panel) last.
+${activeShape.id === 'corner'
+  ? '1. Attach both side panels (left, and the shortened right) to the bottom panel.\n2. Attach the back panel and the front infill panel.\n3. Attach the top panel.\n4. Fit the corner panel (glass or wood) last.'
+  : '1. Attach both side panels to the bottom panel.\n2. Attach the back panel.\n3. Attach the top panel.\n4. Fit the front (glass or panel) last.'}
 
 ---
 Reference ${hash} — this file was generated by terra-scale from the parameters above.
@@ -345,7 +445,7 @@ $('exportBtn').addEventListener('click', () => {
   const blob = new Blob([md], { type:'text/markdown' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `terra-scale-cube-${lastParams.width}x${lastParams.height}x${lastParams.depth}.md`;
+  a.download = `terra-scale-${activeShape.id}-${lastParams.width}x${lastParams.height}x${lastParams.depth}.md`;
   a.click();
 });
 
@@ -374,10 +474,13 @@ $('importFile').addEventListener('change', (e) => {
       const val = line.slice(idx+1).trim();
       data[key] = val;
     }
+    if(data.shape) setShape(data.shape);
     if(data.width) inputs.width.value = data.width;
     if(data.height) inputs.height.value = data.height;
     if(data.depth) inputs.depth.value = data.depth;
     if(data.thickness) inputs.thickness.value = data.thickness;
+    if(data.cut_x) inputs.cutX.value = data.cut_x;
+    if(data.cut_z) inputs.cutZ.value = data.cut_z;
     if(data.front_glass) inputs.frontGlass.checked = data.front_glass === 'true';
     if(data.vent) inputs.vent.checked = data.vent === 'true';
     if(data.kick) inputs.kick.checked = data.kick === 'true';
@@ -386,6 +489,9 @@ $('importFile').addEventListener('change', (e) => {
     if(data.channel_glass) inputs.channelGlass.checked = data.channel_glass === 'true';
     if(data.channel_depth) inputs.channelDepth.value = data.channel_depth;
     if(data.glass_overlap) inputs.glassOverlap.value = data.glass_overlap;
+    if(data.socket) inputs.socket.checked = data.socket === 'true';
+    if(data.socket_height) inputs.socketHeight.value = data.socket_height;
+    if(data.socket_inset) inputs.socketInset.value = data.socket_inset;
     if(data.rate_wood) inputs.rateWood.value = data.rate_wood;
     if(data.rate_glass) inputs.rateGlass.value = data.rate_glass;
     refresh();

@@ -26,9 +26,9 @@
         <span class="name">Cube</span>
         <span class="sub">4 sides + top/bottom</span>
       </div>
-      <div class="shape-chip soon" title="coming later">
+      <div class="shape-chip" data-shape="corner">
         <span class="name">Corner</span>
-        <span class="sub">soon</span>
+        <span class="sub">5 sides, angled front</span>
       </div>
       <div class="shape-chip soon" title="coming later">
         <span class="name">Sloped roof</span>
@@ -57,6 +57,14 @@
       <label>Panel thickness <span class="unit">mm</span></label>
       <input type="number" id="thickness" value="18" min="3" max="40" step="1">
     </div>
+    <div class="field" data-shape="corner">
+      <label>Corner cut, X side <span class="unit">mm</span></label>
+      <input type="number" id="cutX" value="300" min="1" step="10">
+    </div>
+    <div class="field" data-shape="corner">
+      <label>Corner cut, Z side <span class="unit">mm</span></label>
+      <input type="number" id="cutZ" value="300" min="1" step="10">
+    </div>
 
     <h2 class="section-title spaced-top">options</h2>
     <div class="toggle-row">
@@ -67,31 +75,46 @@
       </label>
     </div>
     <div class="toggle-row">
+      <span>Floor socket (keeps it off the ground)</span>
+      <label class="switch">
+        <input type="checkbox" id="socket" checked>
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="field pulled-up" id="socketHeightField">
+      <label>Socket height <span class="unit">mm</span></label>
+      <input type="number" id="socketHeight" value="100" min="0" step="10">
+    </div>
+    <div class="field" id="socketInsetField">
+      <label>Socket inset (each side) <span class="unit">mm</span></label>
+      <input type="number" id="socketInset" value="20" min="0" step="5">
+    </div>
+    <div class="toggle-row" data-shape="cube">
       <span>Solid bottom (soil retainer)</span>
       <label class="switch">
         <input type="checkbox" id="kick" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="field pulled-up" id="kickHeightField">
+    <div class="field pulled-up" id="kickHeightField" data-shape="cube">
       <label>Kick panel height <span class="unit">mm</span></label>
       <input type="number" id="kickHeight" value="100" min="0" step="10">
     </div>
-    <div class="toggle-row">
+    <div class="toggle-row" data-shape="cube">
       <span>Kick panel is glass (else wood)</span>
       <label class="switch">
         <input type="checkbox" id="kickGlass">
         <span class="slider"></span>
       </label>
     </div>
-    <div class="toggle-row">
+    <div class="toggle-row" data-shape="cube">
       <span>Glass sits in channel track</span>
       <label class="switch">
         <input type="checkbox" id="channelGlass" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="field pulled-up" id="channelDepthField">
+    <div class="field pulled-up" id="channelDepthField" data-shape="cube">
       <label>Channel depth (each side) <span class="unit">mm</span></label>
       <input type="number" id="channelDepth" value="8" min="0" max="30" step="1">
     </div>
@@ -99,7 +122,7 @@
       <label>Sliding pane overlap <span class="unit">mm</span></label>
       <input type="number" id="glassOverlap" value="40" min="0" step="5">
     </div>
-    <div class="toggle-row">
+    <div class="toggle-row" data-shape="cube">
       <span>Ventilation strip (front, top)</span>
       <label class="switch">
         <input type="checkbox" id="vent">
