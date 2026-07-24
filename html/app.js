@@ -243,11 +243,13 @@ function rebuildScene(params, result){
     addBox(innerW, innerH, t, 0, 0, (D/2 - t/2), woodMat);
   }
 
+  // box is built centered on y=0; lift it so its bottom rests on the grid (floor) instead of piercing through it
+  group.position.y = H/2;
   scene.add(group);
 
   // frame camera roughly to size
   const maxDim = Math.max(W,H,D);
-  controls.target.set(0,0,0);
+  controls.target.set(0, H/2, 0);
   camera.position.set(maxDim*1.1, maxDim*0.85, maxDim*1.35);
   camera.near = maxDim/100; camera.far = maxDim*50;
   camera.updateProjectionMatrix();
