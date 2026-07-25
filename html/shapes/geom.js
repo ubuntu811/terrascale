@@ -72,35 +72,42 @@ function edgeInwardNormal(footprint, edgeIdx){
 // from the same base polygon always share their inner/outer vertex points,
 // so they meet exactly regardless of the corner's angle.
 //
-// At a genuinely non-90° corner, that connecting line is a true bisector
-// miter — there's no square alternative, the angle depends on the shape's
-// own numbers. At a plain 90° corner, `opts.squareCorners` picks which
-// construction to use: a mitered (45°-cut) join either way, or — matching
-// how a box is actually usually built — one edge (in `opts.referenceEdges`)
-// runs full length through the corner while the other is simply crosscut
-// short by `thickness` to butt against it, no angle cut needed at all.
+// `insetOuter` (e.g. socketInset) is a uniform ring pullback, not a joinery
+// choice — its own boundary is always the plain miter offset of the true
+// footprint, regardless of squareCorners. squareCorners only decides how
+// each panel's OWN thickness is cut relative to that already-correct outer
+// boundary: at a genuinely non-90° corner, always a true bisector miter —
+// there's no square alternative, the angle depends on the shape's own
+// numbers. At a plain 90° corner, it picks a mitered (45°-cut) join either
+// way, or — matching how a box is actually usually built — one edge (in
+// `opts.referenceEdges`) runs full length through the corner while the
+// other is simply crosscut short by `thickness` to butt against it, no
+// angle cut needed at all.
 export function ringPanels(footprint, insetOuter, thickness, opts = {}){
   const { squareCorners = false, referenceEdges = new Set() } = opts;
   const n = footprint.length;
-  const outerMiter = insetOuter > 0 ? offsetPolygonInward(footprint, insetOuter) : footprint;
-  const innerMiter = offsetPolygonInward(footprint, insetOuter + thickness);
+  // the true, correctly-shrunk-by-insetOuter boundary this panel ring
+  // actually stands on — every edge's outer face sits here, always mitered
+  const outer = insetOuter > 0 ? offsetPolygonInward(footprint, insetOuter) : footprint;
+  const innerMiter = offsetPolygonInward(outer, thickness);
 
-  // The point where edge `edgeIdx` reaches vertex `vertexIdx`, offset inward
-  // by `dist` from the true footprint — mitered, unless this corner is a
-  // plain 90° one AND squareCorners asked for a square join there.
-  function offsetPoint(edgeIdx, vertexIdx, dist, miterSet){
-    if(!squareCorners || !isRightAngle(interiorAngleDeg(footprint, vertexIdx))){
-      return miterSet[vertexIdx];
+  // The point where edge `edgeIdx` reaches vertex `vertexIdx` of the OUTER
+  // boundary, cut inward by the panel's own `thickness` — mitered, unless
+  // this corner is a plain 90° one AND squareCorners asked for a square
+  // join there.
+  function innerPoint(edgeIdx, vertexIdx){
+    if(!squareCorners || !isRightAngle(interiorAngleDeg(outer, vertexIdx))){
+      return innerMiter[vertexIdx];
     }
-    const [nx, ny] = edgeInwardNormal(footprint, edgeIdx);
-    let [x, y] = footprint[vertexIdx];
-    x += nx*dist; y += ny*dist;
+    const [nx, ny] = edgeInwardNormal(outer, edgeIdx);
+    let [x, y] = outer[vertexIdx];
+    x += nx*thickness; y += ny*thickness;
     if(!referenceEdges.has(edgeIdx)){
       // the non-reference edge butts against the reference one — crosscut
       // short by exactly `thickness` at this end, same amount whether this
       // is the outer or inner face (a board's width doesn't taper along its
       // own thickness), so it meets the reference edge's un-cut corner.
-      const a = footprint[edgeIdx], b = footprint[(edgeIdx+1)%n];
+      const a = outer[edgeIdx], b = outer[(edgeIdx+1)%n];
       let [tx, ty] = norm([b[0]-a[0], b[1]-a[1]]);
       const sign = vertexIdx === edgeIdx ? 1 : -1; // start vertex: forward; end vertex: back
       x += tx*sign*thickness; y += ty*sign*thickness;
@@ -110,16 +117,14 @@ export function ringPanels(footprint, insetOuter, thickness, opts = {}){
 
   return footprint.map((_, i) => {
     const j = (i+1)%n;
-    const oa = offsetPoint(i, i, insetOuter, outerMiter);
-    const ob = offsetPoint(i, j, insetOuter, outerMiter);
-    const ia = offsetPoint(i, i, insetOuter + thickness, innerMiter);
-    const ib = offsetPoint(i, j, insetOuter + thickness, innerMiter);
+    const oa = outer[i], ob = outer[j];
+    const ia = innerPoint(i, i), ib = innerPoint(i, j);
     const outerLen = Math.hypot(ob[0]-oa[0], ob[1]-oa[1]);
     const innerLen = Math.hypot(ib[0]-ia[0], ib[1]-ia[1]);
     // a plain 90° corner at both ends is always a trivial 45° miter either
     // way — only star a panel whose cut angle actually depends on the
     // shape's own numbers and needs the 3D view checked to get right.
-    const needsCut = !isRightAngle(interiorAngleDeg(footprint, i)) || !isRightAngle(interiorAngleDeg(footprint, j));
+    const needsCut = !isRightAngle(interiorAngleDeg(outer, i)) || !isRightAngle(interiorAngleDeg(outer, j));
     return { quad: [oa, ob, ib, ia], outerLen, innerLen, needsCut, isBack: i === n-1 };
   });
 }
