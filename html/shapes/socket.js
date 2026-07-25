@@ -59,7 +59,8 @@ export function renderSocket(params, footprintMM, ringOptions, helpers){
   panels.forEach((p, i) => {
     if(p.isBack && params.socketSkipBack) return;
     const quadM = p.quad.map(([x,z]) => [mm(x), mm(z)]);
-    addPolygon(quadM, sh, y, p.needsCut ? flagMat : woodMat);
+    const name = p.isBack ? 'Socket panel (back)' : `Socket panel ${i+1}`;
+    addPolygon(quadM, sh, y, p.needsCut ? flagMat : woodMat, undefined, undefined, name);
   });
 
   return sh;

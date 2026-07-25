@@ -1,20 +1,22 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { CubeShape } from './shapes/cube.js';
 import { CornerShape } from './shapes/corner.js';
+import { SlopedShape } from './shapes/sloped.js';
 import { computeSocket, renderSocket } from './shapes/socket.js';
 
 // ---------- shape registry ----------
 // Each shape module exports { id, label, compute(params), render(group, params, result, helpers) }.
 // compute() is pure (no DOM/THREE) so it stays portable — see memory on why that matters.
-const SHAPES = { cube: CubeShape, corner: CornerShape };
+const SHAPES = { cube: CubeShape, corner: CornerShape, sloped: SlopedShape };
 let activeShape = SHAPES.cube;
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
 const inputs = {
   width: $('width'), height: $('height'), depth: $('depth'),
-  thickness: $('thickness'), sideX: $('sideX'), sideZ: $('sideZ'),
+  thickness: $('thickness'), sideX: $('sideX'), sideZ: $('sideZ'), kneeHeight: $('kneeHeight'), flatDepth: $('flatDepth'),
   frontGlass: $('frontGlass'), vent: $('vent'), ventHeight: $('ventHeight'),
   kick: $('kick'), kickHeight: $('kickHeight'), kickGlass: $('kickGlass'),
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
@@ -49,7 +51,8 @@ function setShape(shapeId){
 // width/height/depth rather than inheriting whatever the previous shape had.
 const SHAPE_DEFAULTS = {
   cube:   { width:800, height:500, depth:400 },
-  corner: { width:600, height:400, depth:600 }
+  corner: { width:600, height:400, depth:600 },
+  sloped: { width:800, height:600, depth:400 }
 };
 document.querySelectorAll('.shape-chip[data-shape]').forEach(chip => {
   chip.addEventListener('click', () => {
@@ -76,6 +79,8 @@ function loadFromURL(){
   if(p.has('thickness')) inputs.thickness.value = p.get('thickness');
   if(p.has('sidex')) inputs.sideX.value = p.get('sidex');
   if(p.has('sidez')) inputs.sideZ.value = p.get('sidez');
+  if(p.has('kneeh')) inputs.kneeHeight.value = p.get('kneeh');
+  if(p.has('flatd')) inputs.flatDepth.value = p.get('flatd');
   if(p.has('glass')) inputs.frontGlass.checked = p.get('glass') === '1';
   if(p.has('vent')) inputs.vent.checked = p.get('vent') === '1';
   if(p.has('venth')) inputs.ventHeight.value = p.get('venth');
@@ -113,6 +118,8 @@ function syncURL(){
   p.set('thickness', inputs.thickness.value);
   p.set('sidex', inputs.sideX.value);
   p.set('sidez', inputs.sideZ.value);
+  p.set('kneeh', inputs.kneeHeight.value);
+  p.set('flatd', inputs.flatDepth.value);
   p.set('glass', inputs.frontGlass.checked ? '1':'0');
   p.set('vent', inputs.vent.checked ? '1':'0');
   p.set('venth', inputs.ventHeight.value);
@@ -209,6 +216,12 @@ const trackMat = new THREE.MeshStandardMaterial({ color:0xB9C0BC, roughness:0.4,
 const flagMat = new THREE.MeshStandardMaterial({
   color:0xC08650, roughness:0.75, metalness:0.05, transparent:true, opacity:0.5
 });
+// Names below are purely for the .obj/.mtl export (OBJExporter writes
+// `usemtl <material.name>`) — unused by the live WebGL render.
+woodMat.name = 'Wood';
+glassMat.name = 'Glass';
+trackMat.name = 'Hardware';
+flagMat.name = 'NeedsAngleCut';
 
 let group = new THREE.Group();
 let socketGroup = new THREE.Group();
@@ -221,15 +234,18 @@ function mm(v){ return v/1000; } // mm -> meters
 // either the shape's own group (which gets lifted to sit on the socket) or
 // the socket's group (which always stays at floor level).
 function makeAddBox(targetGroup){
-  return function addBox(w,h,d,x,y,z,mat,edgeColor,rotY){
+  return function addBox(w,h,d,x,y,z,mat,edgeColor,rotY,rotX,name){
     const geo = new THREE.BoxGeometry(Math.max(w,0.001), Math.max(h,0.001), Math.max(d,0.001));
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name || 'Panel';
     mesh.position.set(x,y,z);
     if(rotY) mesh.rotation.y = rotY;
+    if(rotX) mesh.rotation.x = rotX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
+    if(rotX) line.rotation.x = rotX;
     targetGroup.add(mesh);
     targetGroup.add(line);
   };
@@ -239,7 +255,7 @@ function makeAddBox(targetGroup){
 // thicknessM and centered on centerY — used for non-rectangular top/bottom
 // panels (e.g. the corner shape's pentagon) that addBox can't express.
 function makeAddPolygon(targetGroup){
-  return function addPolygon(points, thicknessM, centerY, mat, edgeColor, holePoints){
+  return function addPolygon(points, thicknessM, centerY, mat, edgeColor, holePoints, name){
     const shape = new THREE.Shape();
     shape.moveTo(points[0][0], points[0][1]);
     for(let i=1;i<points.length;i++) shape.lineTo(points[i][0], points[i][1]);
@@ -261,10 +277,41 @@ function makeAddPolygon(targetGroup){
     // visible on corner's pentagon) — see memory on this exact bug.
     geo.rotateX(Math.PI/2);
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name || 'Panel';
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.position.y = centerY;
+    targetGroup.add(mesh);
+    targetGroup.add(line);
+  };
+}
+
+// Flat panel from an arbitrary polygon cross-section in the Y-Z plane
+// (points are [depth, height] pairs), extruded by thicknessM along X and
+// centered on centerX — used for the sloped-roof shape's trapezoidal side
+// walls, which stand facing sideways rather than lying flat, so addPolygon's
+// horizontal (XZ) construction can't express them.
+function makeAddPolygonSide(targetGroup){
+  return function addPolygonSide(points, thicknessM, centerX, mat, edgeColor, name){
+    const shape = new THREE.Shape();
+    shape.moveTo(points[0][0], points[0][1]);
+    for(let i=1;i<points.length;i++) shape.lineTo(points[i][0], points[i][1]);
+    shape.lineTo(points[0][0], points[0][1]);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(thicknessM,0.001), bevelEnabled:false });
+    geo.translate(0,0,-thicknessM/2);
+    // rotateY(-PI/2) maps local (X,Y) = (depth,height) faithfully onto world
+    // (Z,Y), with the extrusion (panel thickness) coming out along world X.
+    // Unlike addPolygon's Y<->Z swap, a rotation about Y is always a proper
+    // rotation (det +1) here, not a mirror, so no sign-flip correction is
+    // needed on the input points.
+    geo.rotateY(-Math.PI/2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name || 'Panel';
+    mesh.position.x = centerX;
+    const edges = new THREE.EdgesGeometry(geo);
+    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
+    line.position.x = centerX;
     targetGroup.add(mesh);
     targetGroup.add(line);
   };
@@ -278,8 +325,9 @@ function rebuildScene(params, result){
 
   const addBox = makeAddBox(group);
   const addPolygon = makeAddPolygon(group);
+  const addPolygonSide = makeAddPolygonSide(group);
 
-  activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat });
+  activeShape.render(group, params, result, { mm, addBox, addPolygon, addPolygonSide, woodMat, glassMat, trackMat, flagMat });
   const socketLift = renderSocket(params, activeShape.footprint(params), activeShape.ringOptions?.(params),
     { mm, addPolygon: makeAddPolygon(socketGroup), woodMat, flagMat });
 
@@ -361,6 +409,8 @@ function currentParams(){
     thickness: +inputs.thickness.value,
     sideX: +inputs.sideX.value,
     sideZ: +inputs.sideZ.value,
+    kneeHeight: +inputs.kneeHeight.value,
+    flatDepth: +inputs.flatDepth.value,
     frontGlass: inputs.frontGlass.checked,
     vent: inputs.vent.checked,
     ventHeight: +inputs.ventHeight.value,
@@ -484,6 +534,8 @@ depth: ${params.depth}
 thickness: ${params.thickness}
 side_x: ${params.sideX}
 side_z: ${params.sideZ}
+knee_height: ${params.kneeHeight}
+flat_depth: ${params.flatDepth}
 front_glass: ${params.frontGlass}
 vent: ${params.vent}
 vent_height: ${params.ventHeight}
@@ -547,6 +599,64 @@ $('exportBtn').addEventListener('click', () => {
   a.click();
 });
 
+// ---------- export 3D model (.obj), for CAD tools like FreeCAD ----------
+// Each panel is a separately named object in the file (see the `name` args
+// threaded through addBox/addPolygon/addPolygonSide) so it imports as
+// individually-selectable, individually-labeled objects — not one fused
+// blob — which is what actually matters once you're placing screws or
+// checking machine clearances against a specific piece.
+//
+// Exported in millimeters, not the scene's native meters: FreeCAD's default
+// document unit is mm, and a 0.1-unit panel importing as 0.1mm instead of
+// 100mm would be a very confusing first impression.
+//
+// The wireframe edge overlays (LineSegments) are visual-only — real panel
+// edges are already implicit in the mesh faces — so they're stripped from
+// a cloned copy of the scene before export rather than touching the live
+// one.
+$('exportObjBtn').addEventListener('click', () => {
+  const exportRoot = new THREE.Group();
+  for(const src of [group, socketGroup]){
+    const clone = src.clone(true);
+    // Collect first, then remove — traverse() snapshots each group's
+    // children length upfront, so removing a child mid-traversal shifts
+    // later indices and crashes on the next lookup.
+    const edgeLines = [];
+    clone.traverse(obj => { if(obj.isLineSegments) edgeLines.push(obj); });
+    edgeLines.forEach(obj => obj.removeFromParent());
+    exportRoot.add(clone);
+  }
+  exportRoot.scale.setScalar(1000); // meters -> millimeters
+  exportRoot.updateMatrixWorld(true);
+
+  // Collect the distinct materials actually in use (by name) and write a
+  // matching .mtl — plain diffuse color plus opacity, nothing fancy, just
+  // enough for wood/glass/hardware to read as visually distinct in the CAD
+  // tool instead of one flat gray. OBJExporter itself only ever writes the
+  // `usemtl <name>` reference lines; it has no notion of a sibling .mtl
+  // file, so that file — and the `mtllib` line pointing to it — has to be
+  // built here.
+  const materials = new Map();
+  exportRoot.traverse(obj => { if(obj.isMesh && obj.material?.name) materials.set(obj.material.name, obj.material); });
+  const mtl = [...materials.values()].map(mat => {
+    const c = mat.color;
+    return `newmtl ${mat.name}\nKd ${c.r.toFixed(4)} ${c.g.toFixed(4)} ${c.b.toFixed(4)}\nd ${(mat.opacity ?? 1).toFixed(2)}\nillum 1\n`;
+  }).join('\n');
+
+  const baseName = `terra-scale-${activeShape.id}-${lastParams.width}x${lastParams.height}x${lastParams.depth}`;
+  const text = `mtllib ${baseName}.mtl\n` + new OBJExporter().parse(exportRoot);
+
+  const download = (content, type, filename) => {
+    const blob = new Blob([content], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+  };
+  download(text, 'text/plain', `${baseName}.obj`);
+  download(mtl, 'text/plain', `${baseName}.mtl`);
+});
+
 $('copyBtn').addEventListener('click', async () => {
   await navigator.clipboard.writeText(location.href);
   const flag = $('copiedFlag');
@@ -579,6 +689,8 @@ $('importFile').addEventListener('change', (e) => {
     if(data.thickness) inputs.thickness.value = data.thickness;
     if(data.side_x) inputs.sideX.value = data.side_x;
     if(data.side_z) inputs.sideZ.value = data.side_z;
+    if(data.knee_height) inputs.kneeHeight.value = data.knee_height;
+    if(data.flat_depth) inputs.flatDepth.value = data.flat_depth;
     if(data.front_glass) inputs.frontGlass.checked = data.front_glass === 'true';
     if(data.vent) inputs.vent.checked = data.vent === 'true';
     if(data.vent_height) inputs.ventHeight.value = data.vent_height;

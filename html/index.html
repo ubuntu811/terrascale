@@ -134,9 +134,9 @@ m158 -161 c43 -18 68 -71 61 -127 -13 -97 -121 -269 -262 -416 -178 -187 -327
         <span class="name">Corner</span>
         <span class="sub">5 sides, angled front</span>
       </div>
-      <div class="shape-chip soon" title="coming later">
+      <div class="shape-chip" data-shape="sloped">
         <span class="name">Sloped roof</span>
-        <span class="sub">soon</span>
+        <span class="sub">tall front, low back, tilted top</span>
       </div>
       <div class="shape-chip soon" title="coming later">
         <span class="name">Custom cut</span>
@@ -168,6 +168,14 @@ m158 -161 c43 -18 68 -71 61 -127 -13 -97 -121 -269 -262 -416 -178 -187 -327
     <div class="field" data-shape="corner">
       <label>Right wall length <span class="unit">mm</span></label>
       <input type="number" id="sideZ" value="300" min="1" step="10">
+    </div>
+    <div class="field" data-shape="sloped">
+      <label>Back wall height (knee wall) <span class="unit">mm</span></label>
+      <input type="number" id="kneeHeight" value="250" min="1" step="10">
+    </div>
+    <div class="field" data-shape="sloped">
+      <label>Flat ceiling depth (before slope) <span class="unit">mm</span></label>
+      <input type="number" id="flatDepth" value="150" min="1" step="10">
     </div>
 
     <h2 class="section-title spaced-top">options</h2>
@@ -299,6 +307,7 @@ m158 -161 c43 -18 68 -71 61 -127 -13 -97 -121 -269 -262 -416 -178 -187 -327
 
     <div class="actions">
       <button class="btn primary" id="exportBtn">Export cut sheet (.md)</button>
+      <button class="btn" id="exportObjBtn">Export 3D model (.obj)</button>
       <button class="btn" id="copyBtn">Copy shareable link</button>
       <label class="btn file-label">
         Import .md

@@ -128,13 +128,13 @@ export const CubeShape = {
     const innerW_mm = width - 2*thickness, innerH_mm = height - 2*thickness;
 
     // sides — inset in height, fit between the top/bottom reference members
-    addBox(t, innerH, D, -(W/2 - t/2), 0, 0, woodMat);
-    addBox(t, innerH, D,  (W/2 - t/2), 0, 0, woodMat);
+    addBox(t, innerH, D, -(W/2 - t/2), 0, 0, woodMat, undefined, undefined, undefined, 'Side panel (left)');
+    addBox(t, innerH, D,  (W/2 - t/2), 0, 0, woodMat, undefined, undefined, undefined, 'Side panel (right)');
     // top / bottom — full width, cap over the sides
-    addBox(W, t, D, 0,  (H/2 - t/2), 0, woodMat);
-    addBox(W, t, D, 0, -(H/2 - t/2), 0, woodMat);
+    addBox(W, t, D, 0,  (H/2 - t/2), 0, woodMat, undefined, undefined, undefined, 'Top panel');
+    addBox(W, t, D, 0, -(H/2 - t/2), 0, woodMat, undefined, undefined, undefined, 'Bottom panel');
     // back
-    addBox(innerW, innerH, t, 0, 0, -(D/2 - t/2), woodMat);
+    addBox(innerW, innerH, t, 0, 0, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel');
 
     // front — vent (top) / kick panel (bottom, retains substrate) / openable glass (middle)
     if(frontGlass){
@@ -142,11 +142,11 @@ export const CubeShape = {
       const frontZ = D/2 - t/2;
 
       if(vent){
-        addBox(innerW, mm(L.ventH), t, 0, mm(L.ventY), frontZ, woodMat);
+        addBox(innerW, mm(L.ventH), t, 0, mm(L.ventY), frontZ, woodMat, undefined, undefined, undefined, 'Ventilation strip');
       }
       if(kick){
         addBox(innerW, mm(L.kickH), t, 0, mm(L.kickY), frontZ,
-          kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined);
+          kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined, undefined, undefined, 'Kick panel');
       }
 
       const midY = mm(L.midY), midH = mm(L.midH), cd = mm(L.cd);
@@ -154,20 +154,20 @@ export const CubeShape = {
         // channel track frame — thin strips ringing the openable zone the glass seats into
         const trackDepth = t * 0.8;
         const trackZ = D/2 - trackDepth/2;
-        addBox(innerW, cd, trackDepth, 0, midY + midH/2 - cd/2, trackZ, trackMat); // top
-        addBox(innerW, cd, trackDepth, 0, midY - midH/2 + cd/2, trackZ, trackMat); // bottom
-        addBox(cd, midH - 2*cd, trackDepth, -(innerW/2 - cd/2), midY, trackZ, trackMat); // left
-        addBox(cd, midH - 2*cd, trackDepth, (innerW/2 - cd/2), midY, trackZ, trackMat); // right
+        addBox(innerW, cd, trackDepth, 0, midY + midH/2 - cd/2, trackZ, trackMat, undefined, undefined, undefined, 'Glass channel track (top)');
+        addBox(innerW, cd, trackDepth, 0, midY - midH/2 + cd/2, trackZ, trackMat, undefined, undefined, undefined, 'Glass channel track (bottom)');
+        addBox(cd, midH - 2*cd, trackDepth, -(innerW/2 - cd/2), midY, trackZ, trackMat, undefined, undefined, undefined, 'Glass channel track (left)');
+        addBox(cd, midH - 2*cd, trackDepth, (innerW/2 - cd/2), midY, trackZ, trackMat, undefined, undefined, undefined, 'Glass channel track (right)');
       }
       // two sliding panes on separate parallel tracks, overlapping in the middle
       const overlap = Math.max(glassOverlap, 0);
       const paneW = mm((L.glassW + overlap) / 2);
       const paneOffsetX = mm((L.glassW - overlap) / 4);
       const paneGapZ = mm(6); // separates the two tracks visually/physically
-      addBox(paneW, mm(L.glassH), mm(4), -paneOffsetX, midY, frontZ - paneGapZ/2, glassMat, 0x6FA8A0);
-      addBox(paneW, mm(L.glassH), mm(4),  paneOffsetX, midY, frontZ + paneGapZ/2, glassMat, 0x6FA8A0);
+      addBox(paneW, mm(L.glassH), mm(4), -paneOffsetX, midY, frontZ - paneGapZ/2, glassMat, 0x6FA8A0, undefined, undefined, 'Front glass pane (left)');
+      addBox(paneW, mm(L.glassH), mm(4),  paneOffsetX, midY, frontZ + paneGapZ/2, glassMat, 0x6FA8A0, undefined, undefined, 'Front glass pane (right)');
     } else {
-      addBox(innerW, innerH, t, 0, 0, (D/2 - t/2), woodMat);
+      addBox(innerW, innerH, t, 0, 0, (D/2 - t/2), woodMat, undefined, undefined, undefined, 'Front panel');
     }
   }
 };

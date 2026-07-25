@@ -186,7 +186,7 @@ export const CornerShape = {
     panels.forEach((p, i) => {
       if(i === 2) return; // diagonal — handled below (glass/solid + track)
       const quad = p.quad.map(([x,z]) => [mm(x), mm(z)]);
-      addPolygon(quad, innerH, 0, p.needsCut ? flagMat : woodMat);
+      addPolygon(quad, innerH, 0, p.needsCut ? flagMat : woodMat, undefined, undefined, WALL_NAMES[i]);
     });
 
     // corner (diagonal) panel/opening — rotated to align with the true
@@ -211,11 +211,11 @@ export const CornerShape = {
       const midY = mm(layout.midY), midH = mm(layout.midH), cd = mm(layout.cd);
 
       if(vent){
-        addBox(L, mm(layout.ventH), t, midX, mm(layout.ventY), midZ, woodMat, undefined, rotY);
+        addBox(L, mm(layout.ventH), t, midX, mm(layout.ventY), midZ, woodMat, undefined, rotY, undefined, 'Ventilation strip');
       }
       if(kick){
         addBox(L, mm(layout.kickH), t, midX, mm(layout.kickY), midZ,
-          kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined, rotY);
+          kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined, rotY, undefined, 'Kick panel');
       }
 
       if(cd > 0){
@@ -224,12 +224,12 @@ export const CornerShape = {
         // frame instead of plain X/Z
         const trackDepth = t * 0.8;
         const halfLen = L/2, halfMidH = midH/2;
-        addBox(L, cd, trackDepth, midX, midY + halfMidH - cd/2, midZ, trackMat, undefined, rotY); // top
-        addBox(L, cd, trackDepth, midX, midY - (halfMidH - cd/2), midZ, trackMat, undefined, rotY); // bottom
+        addBox(L, cd, trackDepth, midX, midY + halfMidH - cd/2, midZ, trackMat, undefined, rotY, undefined, 'Corner channel track (top)'); // top
+        addBox(L, cd, trackDepth, midX, midY - (halfMidH - cd/2), midZ, trackMat, undefined, rotY, undefined, 'Corner channel track (bottom)'); // bottom
         addBox(cd, midH - 2*cd, trackDepth,
-          midX - dx*(halfLen - cd/2), midY, midZ - dz*(halfLen - cd/2), trackMat, undefined, rotY); // near end
+          midX - dx*(halfLen - cd/2), midY, midZ - dz*(halfLen - cd/2), trackMat, undefined, rotY, undefined, 'Corner channel track (near)'); // near end
         addBox(cd, midH - 2*cd, trackDepth,
-          midX + dx*(halfLen - cd/2), midY, midZ + dz*(halfLen - cd/2), trackMat, undefined, rotY); // far end
+          midX + dx*(halfLen - cd/2), midY, midZ + dz*(halfLen - cd/2), trackMat, undefined, rotY, undefined, 'Corner channel track (far)'); // far end
       }
 
       // the actual opening the glass sits in — shrunk by the channel
@@ -244,17 +244,17 @@ export const CornerShape = {
       const paneLen = (openLen + overlap) / 2;
       const along = (openLen - overlap) / 4;
       const gap = mm(6) / 2; // separates the two tracks visually/physically
-      addBox(paneLen, openH, glassT, midX - dx*along - nx*gap, midY, midZ - dz*along - nz*gap, glassMat, 0x6FA8A0, rotY);
-      addBox(paneLen, openH, glassT, midX + dx*along + nx*gap, midY, midZ + dz*along + nz*gap, glassMat, 0x6FA8A0, rotY);
+      addBox(paneLen, openH, glassT, midX - dx*along - nx*gap, midY, midZ - dz*along - nz*gap, glassMat, 0x6FA8A0, rotY, undefined, 'Corner panel (sliding, near)');
+      addBox(paneLen, openH, glassT, midX + dx*along + nx*gap, midY, midZ + dz*along + nz*gap, glassMat, 0x6FA8A0, rotY, undefined, 'Corner panel (sliding, far)');
     } else {
-      addBox(L, innerH, t, midX, 0, midZ, flagMat, undefined, rotY);
+      addBox(L, innerH, t, midX, 0, midZ, flagMat, undefined, rotY, undefined, 'Corner panel');
     }
 
     // top / bottom — full outer footprint, cap over the walls (which now
     // reach the true footprint exactly, mitered, so this sits flush all
     // the way round with no unsupported overhang)
     const pts = footprintMM.map(([x,z]) => [mm(x), mm(z)]);
-    addPolygon(pts, t, H/2 - t/2, woodMat);
-    addPolygon(pts, t, -(H/2 - t/2), woodMat);
+    addPolygon(pts, t, H/2 - t/2, woodMat, undefined, undefined, 'Top panel (pentagon)');
+    addPolygon(pts, t, -(H/2 - t/2), woodMat, undefined, undefined, 'Bottom panel (pentagon)');
   }
 };
