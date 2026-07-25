@@ -23,12 +23,12 @@
 
 import { ringPanels } from './geom.js';
 
-export function computeSocket(params, footprintMM){
+export function computeSocket(params, footprintMM, ringOptions){
   const { socket, socketHeight, socketInset, socketSkipBack, thickness, rateWood } = params;
   if(!socket) return { parts: [], woodArea: 0, woodCost: 0 };
 
   const inset = Math.max(socketInset, 0);
-  const panels = ringPanels(footprintMM, inset, thickness);
+  const panels = ringPanels(footprintMM, inset, thickness, ringOptions);
 
   const parts = [];
   panels.forEach((p, i) => {
@@ -47,12 +47,12 @@ export function computeSocket(params, footprintMM){
 // group so the socket always sits at floor level regardless of how the
 // shape above it gets lifted). Returns the socket height in meters, which
 // the caller adds on top of its usual H/2 lift for the shape.
-export function renderSocket(params, footprintMM, helpers){
+export function renderSocket(params, footprintMM, ringOptions, helpers){
   const { mm, addPolygon, woodMat, flagMat } = helpers;
   if(!params.socket) return 0;
 
   const inset = Math.max(params.socketInset, 0);
-  const panels = ringPanels(footprintMM, inset, params.thickness);
+  const panels = ringPanels(footprintMM, inset, params.thickness, ringOptions);
   const sh = mm(params.socketHeight);
   const y = sh/2;
 

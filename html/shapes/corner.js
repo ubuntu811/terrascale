@@ -55,6 +55,14 @@ const GLASS_THICKNESS_MM = 4;
 
 const WALL_NAMES = ['Side panel (left)', 'Front infill panel', null, 'Side panel (right, cut)', 'Back panel'];
 
+// left (0) and right-side (3) are the reference walls at their 90° ends —
+// matching the real construction (side panels run full length; front-infill
+// and back are crosscut to butt against them) — same convention cube's own
+// walls already use. Only meaningful when params.square90 is on; the two
+// genuinely non-90° corners (front-infill–diagonal, diagonal–right-side)
+// always miter regardless, there's no square alternative for those.
+const REFERENCE_EDGES = new Set([0, 3]);
+
 export const CornerShape = {
   id: 'corner',
   label: 'Corner',
@@ -68,6 +76,12 @@ export const CornerShape = {
     return footprintPoints(width, depth, cx, cz);
   },
 
+  // Exposed so shared accessories (the floor socket) can build with the same
+  // reference/square-corner preference the walls use below.
+  ringOptions(params){
+    return { squareCorners: !!params.square90, referenceEdges: REFERENCE_EDGES };
+  },
+
   compute(params){
     const { width, depth, height, thickness, sideX, sideZ, frontGlass, glassOverlap,
             channelGlass, channelDepth, rateWood, rateGlass } = params;
@@ -75,7 +89,7 @@ export const CornerShape = {
     const { cx, cz } = clampSides(width, depth, sideX, sideZ);
     const innerH = Math.max(height - 2*t, 1);
     const footprintMM = footprintPoints(width, depth, cx, cz);
-    const panels = ringPanels(footprintMM, 0, t);
+    const panels = ringPanels(footprintMM, 0, t, this.ringOptions(params));
     const diagLen = panels[2].outerLen; // true P3-P4 distance
     // channel track shrinks the actual glass opening, same idea as cube's front glass
     const cd = (frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0;
@@ -144,7 +158,7 @@ export const CornerShape = {
     const t = mm(thickness), H = mm(height);
     const innerH = H - 2*t;
     const footprintMM = footprintPoints(width, depth, cx_mm, cz_mm);
-    const panels = ringPanels(footprintMM, 0, params.thickness);
+    const panels = ringPanels(footprintMM, 0, params.thickness, this.ringOptions(params));
 
     // left / front-infill / right-side / back — true mitered panels, each
     // sharing its end points exactly with its neighbor, so they close with

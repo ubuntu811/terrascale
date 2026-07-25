@@ -20,7 +20,7 @@ const inputs = {
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
   glassOverlap: $('glassOverlap'),
   socket: $('socket'), socketHeight: $('socketHeight'), socketInset: $('socketInset'),
-  socketSkipBack: $('socketSkipBack'),
+  socketSkipBack: $('socketSkipBack'), square90: $('square90'),
   rateWood: $('rateWood'), rateGlass: $('rateGlass')
 };
 
@@ -276,7 +276,7 @@ function rebuildScene(params, result){
   const addPolygon = makeAddPolygon(group);
 
   activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat });
-  const socketLift = renderSocket(params, activeShape.footprint(params),
+  const socketLift = renderSocket(params, activeShape.footprint(params), activeShape.ringOptions?.(params),
     { mm, addPolygon: makeAddPolygon(socketGroup), woodMat, flagMat });
 
   // box is built centered on y=0; lift it above the socket (if any) so its
@@ -369,6 +369,7 @@ function currentParams(){
     socketHeight: +inputs.socketHeight.value,
     socketInset: +inputs.socketInset.value,
     socketSkipBack: inputs.socketSkipBack.checked,
+    square90: inputs.square90.checked,
     rateWood: +inputs.rateWood.value,
     rateGlass: +inputs.rateGlass.value
   };
@@ -379,7 +380,7 @@ let lastParams = null, lastResult = null;
 function refresh(){
   const params = currentParams();
   const result = activeShape.compute(params);
-  const socket = computeSocket(params, activeShape.footprint(params));
+  const socket = computeSocket(params, activeShape.footprint(params), activeShape.ringOptions?.(params));
   result.parts = [...result.parts, ...socket.parts];
   result.woodArea += socket.woodArea;
   result.woodCost += socket.woodCost;
