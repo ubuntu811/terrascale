@@ -89,6 +89,13 @@
       <label>Socket inset (each side) <span class="unit">mm</span></label>
       <input type="number" id="socketInset" value="20" min="0" step="5">
     </div>
+    <div class="toggle-row" id="socketSkipBackRow">
+      <span>Skip back socket panel (flush against a wall)</span>
+      <label class="switch">
+        <input type="checkbox" id="socketSkipBack">
+        <span class="slider"></span>
+      </label>
+    </div>
     <div class="toggle-row" data-shape="cube">
       <span>Solid bottom (soil retainer)</span>
       <label class="switch">
@@ -133,11 +140,11 @@
     <div class="rates">
       <h2 class="section-title tight-bottom">price rates</h2>
       <div class="rate-row">
-        <label>Wood €/m²</label>
+        <label>Wood CHF/m²</label>
         <input type="number" id="rateWood" value="45" step="1">
       </div>
       <div class="rate-row">
-        <label>Glass €/m²</label>
+        <label>Glass CHF/m²</label>
         <input type="number" id="rateGlass" value="120" step="1">
       </div>
     </div>
@@ -147,7 +154,7 @@
   <div class="col viewport">
     <div id="canvas-wrap">
       <div class="viewport-price">
-        <div class="amount" id="priceOut">€0</div>
+        <div class="amount" id="priceOut">CHF 0</div>
         <div class="label">estimated material cost</div>
       </div>
       <div class="fit-warning" id="fitWarning">⚠ thickness too large for given dimensions — panels would overlap</div>
@@ -167,7 +174,7 @@
 
     <div class="total-row">
       <span class="k">total</span>
-      <span class="v" id="totalOut">€0</span>
+      <span class="v" id="totalOut">CHF 0</span>
     </div>
 
     <div class="receipt-meta" id="receiptMeta">

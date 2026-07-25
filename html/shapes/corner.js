@@ -8,22 +8,26 @@
 // shallow, near-flush "14° corner" cut just as easily as a symmetric one.
 // Walls stay vertical; this only reshapes the footprint, not the elevation.
 //
-// Deliberately NOT solved here: the actual joinery angle at the two new
-// pentagon corners (where the corner panel meets the front-infill and
-// right-side panels). Panel dimensions are nominal, straight-line lengths —
-// mitering/beveling that seam for a tight fit is on whoever builds it. A
-// future per-part 3D/STEP export is the real fix for that, not this calc.
+// The four flat walls (left, front-infill, right-side, back) are built as
+// true mitered panels via ringPanels() — see geom.js. Two panels built that
+// way from the same footprint always share their end points exactly, so
+// they close with zero gap and zero overlap at any corner angle, including
+// the two genuinely non-90° ones (front-infill–diagonal, diagonal–right-
+// side) where the actual cut angle depends on the user's own sideX/sideZ
+// numbers. The drawing shows that real angle; the cut list reports the
+// longer (outer) edge with a `*` — order that, then miter to the shown
+// shape (you can always remove material, not add it back).
 
-// cx/cz below are the "setback" the rest of the math is built around
-// (how far the diagonal cuts in from the true corner) — derived from the
-// user-facing sideX/sideZ wall lengths, not entered directly.
+import { ringPanels } from './geom.js';
+
 function clampSides(width, depth, sideX, sideZ){
   const cx = Math.min(Math.max(width - sideX, 0), Math.max(width - 1, 0));
   const cz = Math.min(Math.max(depth - sideZ, 0), Math.max(depth - 1, 0));
   return { cx, cz };
 }
 
-// Outer pentagon vertices (XZ, mm), corner cut at the +X,+Z corner
+// Outer pentagon vertices (XZ, mm), corner cut at the +X,+Z corner. Edge
+// order: 0 left, 1 front-infill, 2 diagonal, 3 right-side, 4 back.
 function footprintPoints(width, depth, cx, cz){
   return [
     [-width/2, -depth/2],
@@ -49,6 +53,8 @@ function polyArea(pts){
 // panel with only a small track gap between them.
 const GLASS_THICKNESS_MM = 4;
 
+const WALL_NAMES = ['Side panel (left)', 'Front infill panel', null, 'Side panel (right, cut)', 'Back panel'];
+
 export const CornerShape = {
   id: 'corner',
   label: 'Corner',
@@ -68,28 +74,20 @@ export const CornerShape = {
     const t = thickness;
     const { cx, cz } = clampSides(width, depth, sideX, sideZ);
     const innerH = Math.max(height - 2*t, 1);
-    const diagLen = Math.hypot(cx, cz);
+    const footprintMM = footprintPoints(width, depth, cx, cz);
+    const panels = ringPanels(footprintMM, 0, t);
+    const diagLen = panels[2].outerLen; // true P3-P4 distance
     // channel track shrinks the actual glass opening, same idea as cube's front glass
     const cd = (frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0;
     const openLen = Math.max(diagLen - 2*cd, 1);
     const openH = Math.max(innerH - 2*cd, 1);
 
     const parts = [];
-    // Top/bottom are the full-footprint reference members (see below); side
-    // panels are inset in height to fit between them — top caps over the
-    // sides, same reasoning as cube's swap (keeps end grain covered rather
-    // than exposed flush at the top seam).
-    parts.push({ name:'Side panel (left)', w:depth, h:innerH, qty:1, material:'wood' });
-    parts.push({ name:'Side panel (right, cut)', w:Math.max(depth - cz - t, 1), h:innerH, qty:1, material:'wood' });
-    // back panel sits between both side panels, inset by t on each end — same as cube.
-    parts.push({ name:'Back panel', w:Math.max(width - 2*t, 1), h:innerH, qty:1, material:'wood' });
-    // front-infill is inset by t at the left (side-panel) end as usual, AND
-    // pulled back by another t at the diagonal end — without that second
-    // pullback, this panel's own thickness physically overlaps the glass/
-    // corner panel's thickness right at their shared vertex (real bug, not
-    // just an "unsolved miter angle" — the deferred joint is now a small
-    // gap you'd trim/fill, not an impossible overlap).
-    parts.push({ name:'Front infill panel', w:Math.max(width - cx - 2*t, 1), h:innerH, qty:1, material:'wood' });
+    panels.forEach((p, i) => {
+      if(i === 2) return; // diagonal — reported separately below
+      const name = WALL_NAMES[i] + (p.needsCut ? ' *' : '');
+      parts.push({ name, w:Math.max(p.outerLen, p.innerLen, 1), h:innerH, qty:1, material:'wood' });
+    });
     // the angled viewing face — same sliding-pane reasoning as cube's front:
     // a single fixed pane can't open, so glass here is two overlapping panes
     // sliding along the diagonal. A solid (non-glass) corner face has no
@@ -103,14 +101,17 @@ export const CornerShape = {
         parts.push({ name:'Corner channel track', w:runLength, h:null, qty:1, material:'hardware', kind:'length' });
       }
     } else {
-      parts.push({ name:'Corner panel', w:diagLen, h:innerH, qty:1, material:'wood' });
+      const diag = panels[2];
+      const name = 'Corner panel' + (diag.needsCut ? ' *' : '');
+      parts.push({ name, w:Math.max(diag.outerLen, diag.innerLen, 1), h:innerH, qty:1, material:'wood' });
     }
 
     // Top/bottom are pentagon-shaped — reported as area, not w×h (like the
     // channel track's run-length, this is a "not a simple rectangle" part).
-    // They're now the full-footprint reference members (see side panel note
-    // above), so this is just the plain outer pentagon's area.
-    const panelArea = Math.max(polyArea(footprintPoints(width, depth, cx, cz)) / 1e6, 0.01);
+    // They're the full-footprint reference members, capping over the walls
+    // (which now reach the true footprint exactly, mitered, so top/bottom
+    // sits flush all the way round with no unsupported overhang).
+    const panelArea = Math.max(polyArea(footprintMM) / 1e6, 0.01);
     parts.push({ name:'Top panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
     parts.push({ name:'Bottom panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
 
@@ -124,12 +125,13 @@ export const CornerShape = {
     const total = woodCost + glassCost;
 
     // angle of the corner panel relative to each wall it meets — useful to
-    // know ("is this a 14° corner?") even though we don't solve the joint itself
+    // know ("is this a 14° corner?") even though the joint itself is a
+    // straight-cut miter, not curved
     const angleFromFront = cx > 0 ? Math.atan2(cz, cx) * 180/Math.PI : 90;
     const angleFromRight = 90 - angleFromFront;
 
     const invalid = cx <= 0 || cz <= 0 || cx >= width || cz >= depth
-      || innerH <= 0 || (width - 2*t) <= 0 || (width - cx - t) <= 0
+      || innerH <= 0 || (width - 2*t) <= 0 || panels[1].innerLen <= 0 || panels[3].innerLen <= 0
       || (cd > 0 && (diagLen <= 2*cd || innerH <= 2*cd));
 
     return { parts, woodArea, glassArea, woodCost, glassCost, total, invalid, angleFromFront, angleFromRight };
@@ -139,29 +141,29 @@ export const CornerShape = {
     const { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat } = helpers;
     const { width, depth, height, thickness, frontGlass, glassOverlap, channelGlass, channelDepth } = params;
     const { cx: cx_mm, cz: cz_mm } = clampSides(width, depth, params.sideX, params.sideZ);
-    const t = mm(thickness), W = mm(width), D = mm(depth), H = mm(height);
-    const cx = mm(cx_mm), cz = mm(cz_mm);
+    const t = mm(thickness), H = mm(height);
     const innerH = H - 2*t;
-    const L = Math.hypot(cx, cz);
-    const cd = mm((frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0);
+    const footprintMM = footprintPoints(width, depth, cx_mm, cz_mm);
+    const panels = ringPanels(footprintMM, 0, params.thickness);
 
-    // left side panel — inset in height, fits between the top/bottom reference members
-    addBox(t, innerH, D, -(W/2 - t/2), 0, 0, woodMat);
-    // right side panel — pulled back by t at the diagonal end (see the
-    // matching note in compute()). Uses flagMat (see-through) because that
-    // pulled-back end isn't mitered to the corner panel's actual angle —
-    // flags "confirm this cut" rather than presenting an unsolved joint as
-    // if it were fully specified.
-    const rightLen = (D - cz) - t;
-    addBox(t, innerH, rightLen, (W/2 - t/2), 0, -(cz + t)/2, flagMat, undefined);
-    // back panel — inset between both side panels
-    addBox(W - 2*t, innerH, t, 0, 0, -(D/2 - t/2), woodMat);
-    // front infill — inset at the left (side-panel) end, pulled back by t
-    // again at the diagonal end (see compute()); same flagMat reasoning.
-    const frontInfillW = (W - cx) - 2*t;
-    addBox(frontInfillW, innerH, t, -cx/2, 0, D/2 - t/2, flagMat, undefined);
-    // corner (diagonal) panel — rotated to align with the P3→P4 edge, inset
-    // inward along that edge's own outward normal
+    // left / front-infill / right-side / back — true mitered panels, each
+    // sharing its end points exactly with its neighbor, so they close with
+    // no gap or overlap regardless of the corner angle at either end.
+    panels.forEach((p, i) => {
+      if(i === 2) return; // diagonal — handled below (glass/solid + track)
+      const quad = p.quad.map(([x,z]) => [mm(x), mm(z)]);
+      addPolygon(quad, innerH, 0, p.needsCut ? flagMat : woodMat);
+    });
+
+    // corner (diagonal) panel/opening — rotated to align with the true
+    // P3→P4 edge, inset inward along that edge's own outward normal. Length
+    // is the true, un-fudged P3-P4 distance — front-infill/right-side now
+    // reach exactly that far themselves (see panels above), so this needs
+    // no extension to meet them.
+    const W = mm(width), D = mm(depth);
+    const cx = mm(cx_mm), cz = mm(cz_mm);
+    const L = mm(panels[2].outerLen);
+    const cd = mm((frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0);
     const nx = cz / L, nz = cx / L;              // outward unit normal
     const dx = cx / L, dz = -cz / L;             // unit direction along P3->P4
     const midX = W/2 - cx/2 - nx*t/2, midZ = D/2 - cz/2 - nz*t/2;
@@ -200,8 +202,10 @@ export const CornerShape = {
       addBox(L, innerH, t, midX, 0, midZ, flagMat, undefined, rotY);
     }
 
-    // top / bottom — full outer footprint, cap over the side panels
-    const pts = footprintPoints(width, depth, cx_mm, cz_mm).map(([x,z]) => [mm(x), mm(z)]);
+    // top / bottom — full outer footprint, cap over the walls (which now
+    // reach the true footprint exactly, mitered, so this sits flush all
+    // the way round with no unsupported overhang)
+    const pts = footprintMM.map(([x,z]) => [mm(x), mm(z)]);
     addPolygon(pts, t, H/2 - t/2, woodMat);
     addPolygon(pts, t, -(H/2 - t/2), woodMat);
   }

@@ -20,6 +20,7 @@ const inputs = {
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
   glassOverlap: $('glassOverlap'),
   socket: $('socket'), socketHeight: $('socketHeight'), socketInset: $('socketInset'),
+  socketSkipBack: $('socketSkipBack'),
   rateWood: $('rateWood'), rateGlass: $('rateGlass')
 };
 
@@ -86,6 +87,7 @@ function loadFromURL(){
   if(p.has('sock')) inputs.socket.checked = p.get('sock') === '1';
   if(p.has('sockh')) inputs.socketHeight.value = p.get('sockh');
   if(p.has('socki')) inputs.socketInset.value = p.get('socki');
+  if(p.has('sockb')) inputs.socketSkipBack.checked = p.get('sockb') === '1';
   if(p.has('rw')) inputs.rateWood.value = p.get('rw');
   if(p.has('rg')) inputs.rateGlass.value = p.get('rg');
 }
@@ -120,6 +122,7 @@ function syncURL(){
   p.set('sock', inputs.socket.checked ? '1':'0');
   p.set('sockh', inputs.socketHeight.value);
   p.set('socki', inputs.socketInset.value);
+  p.set('sockb', inputs.socketSkipBack.checked ? '1':'0');
   p.set('rw', inputs.rateWood.value);
   p.set('rg', inputs.rateGlass.value);
   try {
@@ -230,8 +233,7 @@ function makeAddBox(targetGroup){
 
 // Flat panel from an arbitrary polygon footprint (XZ, meters), extruded by
 // thicknessM and centered on centerY — used for non-rectangular top/bottom
-// panels (e.g. the corner shape's pentagon) that addBox can't express, and
-// for the socket ring (an outer polygon with an inner one punched out).
+// panels (e.g. the corner shape's pentagon) that addBox can't express.
 function makeAddPolygon(targetGroup){
   return function addPolygon(points, thicknessM, centerY, mat, edgeColor, holePoints){
     const shape = new THREE.Shape();
@@ -275,7 +277,7 @@ function rebuildScene(params, result){
 
   activeShape.render(group, params, result, { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat });
   const socketLift = renderSocket(params, activeShape.footprint(params),
-    { mm, addPolygon: makeAddPolygon(socketGroup), woodMat });
+    { mm, addPolygon: makeAddPolygon(socketGroup), woodMat, flagMat });
 
   // box is built centered on y=0; lift it above the socket (if any) so its
   // bottom rests on top of the socket instead of piercing through the grid
@@ -321,7 +323,13 @@ function hashStr(str){
 }
 
 // ---------- render UI from state ----------
-const currency = n => '€' + n.toLocaleString('de-CH', {maximumFractionDigits:2, minimumFractionDigits:0});
+// Currency itself stays fixed (CHF is what the entered rates actually mean —
+// showing a different symbol without a real, live exchange rate would just
+// be wrong, and fetching one would mean an external API call this project
+// deliberately doesn't make). Number formatting (decimal/thousands
+// separators) follows the visitor's own browser locale automatically —
+// `undefined` here means "whatever this browser's default locale is."
+const currency = n => n.toLocaleString(undefined, { style:'currency', currency:'CHF', maximumFractionDigits:2 });
 
 function currentParams(){
   return {
@@ -342,6 +350,7 @@ function currentParams(){
     socket: inputs.socket.checked,
     socketHeight: +inputs.socketHeight.value,
     socketInset: +inputs.socketInset.value,
+    socketSkipBack: inputs.socketSkipBack.checked,
     rateWood: +inputs.rateWood.value,
     rateGlass: +inputs.rateGlass.value
   };
@@ -371,6 +380,8 @@ function refresh(){
   inputs.socketHeight.disabled = !params.socket;
   $('socketInsetField').style.opacity = params.socket ? '1' : '0.4';
   inputs.socketInset.disabled = !params.socket;
+  $('socketSkipBackRow').style.opacity = params.socket ? '1' : '0.4';
+  inputs.socketSkipBack.disabled = !params.socket;
 
   const kickActive = params.frontGlass && params.kick;
   $('kickHeightField').style.opacity = kickActive ? '1' : '0.4';
@@ -432,6 +443,9 @@ function buildMarkdown(params, result, hash){
   const cornerNote = activeShape.id === 'corner'
     ? `\n> Corner cut is ${result.angleFromFront.toFixed(1)}° off the front wall / ${result.angleFromRight.toFixed(1)}° off the side wall. The joint where the corner panel meets the front-infill and side panels isn't mitered here — that angle-cutting is on whoever builds it (see the module notes if you're curious why).\n`
     : '';
+  const starredNote = result.parts.some(p => p.name.endsWith(' *'))
+    ? `\n> **\\*** — this piece's far end isn't square. The length given is the longer, straight-cut dimension (safe to order — you can always remove material, not add it back); the actual angle at that end needs to be checked against the corner panel and cut or filed to fit. The 3D preview shows the fitted result, not this straight-cut blank.\n`
+    : '';
 
   return `---
 shape: ${activeShape.id}
@@ -452,6 +466,7 @@ glass_overlap: ${params.glassOverlap}
 socket: ${params.socket}
 socket_height: ${params.socketHeight}
 socket_inset: ${params.socketInset}
+socket_skip_back: ${params.socketSkipBack}
 rate_wood: ${params.rateWood}
 rate_glass: ${params.rateGlass}
 ref: ${hash}
@@ -467,13 +482,13 @@ generated: ${new Date().toISOString()}
 | Part | Dimensions | Qty | Material |
 |---|---|---|---|
 ${rows}
-${hardwareNote}${overlapNote}${cornerNote}
+${hardwareNote}${overlapNote}${cornerNote}${starredNote}
 ## Cost estimate
 
-- Wood: ${result.woodArea.toFixed(2)} m² × €${params.rateWood}/m² = €${result.woodCost.toFixed(2)}
-- Glass: ${result.glassArea.toFixed(2)} m² × €${params.rateGlass}/m² = €${result.glassCost.toFixed(2)}
+- Wood: ${result.woodArea.toFixed(2)} m² × CHF ${params.rateWood}/m² = ${currency(result.woodCost)}
+- Glass: ${result.glassArea.toFixed(2)} m² × CHF ${params.rateGlass}/m² = ${currency(result.glassCost)}
 - Hardware (channel track, screws, etc.): not priced yet — check with your supplier
-- **Total (materials only): €${result.total.toFixed(2)}**
+- **Total (materials only): ${currency(result.total)}**
 
 ## Assembly order
 
@@ -542,6 +557,7 @@ $('importFile').addEventListener('change', (e) => {
     if(data.socket) inputs.socket.checked = data.socket === 'true';
     if(data.socket_height) inputs.socketHeight.value = data.socket_height;
     if(data.socket_inset) inputs.socketInset.value = data.socket_inset;
+    if(data.socket_skip_back) inputs.socketSkipBack.checked = data.socket_skip_back === 'true';
     if(data.rate_wood) inputs.rateWood.value = data.rate_wood;
     if(data.rate_glass) inputs.rateGlass.value = data.rate_glass;
     refresh();

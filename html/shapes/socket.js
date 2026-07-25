@@ -1,68 +1,46 @@
-// Floor socket: a plinth/kick-base ring that lifts the enclosure off the
-// ground so the wood isn't sitting directly on tile/concrete. Follows
-// whatever footprint the active shape reports (a plain rectangle for cube,
-// the pentagon for corner) — a socket that ignored the corner cut and just
-// used a bounding rectangle would leave a stray triangular ledge sticking
-// out past the angled face: a stumble hazard nobody asked for.
+// Floor socket: a plinth/kick-base built from separate flat boards, one per
+// footprint edge — same construction as the shape's own walls, not a single
+// sheet-good ring (nobody cuts a plinth out of one board with a hole in the
+// middle). Follows whatever footprint the active shape reports (a plain
+// rectangle for cube, the pentagon for corner) — a socket that ignored the
+// corner cut and just used a bounding rectangle would leave a stray
+// triangular ledge sticking out past the angled face: a stumble hazard
+// nobody asked for.
 //
 // This is deliberately NOT a shape module itself — every shape reports its
 // own footprint via `shape.footprint(params)`, and this just insets that
-// polygon by socketInset and stands a ring up from it. compute() stays pure
-// for the same portability reason as the shape modules.
+// polygon by socketInset and stands one board per edge up from it.
+// compute() stays pure for the same portability reason as the shape modules.
+//
+// Each board is the true mitered quad between the outer (inset-by-
+// socketInset) edge and the inner (inset further by thickness) edge — see
+// geom.js. Two boards built this way always share their end points exactly,
+// so they meet with zero gap and zero overlap at any corner angle, with no
+// per-corner special-casing. Reported length is the longer (outer) edge,
+// starred wherever the corner isn't a plain, always-45°-miter 90° — that's
+// the case that actually depends on the shape's own numbers and needs the
+// 3D view checked to cut right.
 
-function polyCentroid(pts){
-  let x=0, y=0;
-  for(const p of pts){ x+=p[0]; y+=p[1]; }
-  return [x/pts.length, y/pts.length];
-}
-function norm(v){ const l=Math.hypot(v[0],v[1]) || 1; return [v[0]/l, v[1]/l]; }
-
-// Inward miter-offset of a convex polygon by `dist`. Self-corrects for
-// winding direction by checking each offset point actually moved toward the
-// centroid — works for either winding order without needing to know which
-// one a given shape module used.
-function offsetPolygonInward(points, dist){
-  const n = points.length;
-  const c = polyCentroid(points);
-  return points.map((p, i) => {
-    const prev = points[(i-1+n)%n];
-    const next = points[(i+1)%n];
-    const e1 = norm([p[0]-prev[0], p[1]-prev[1]]);
-    const e2 = norm([next[0]-p[0], next[1]-p[1]]);
-    const n1 = [-e1[1], e1[0]];
-    const n2 = [-e2[1], e2[0]];
-    const bis = norm([n1[0]+n2[0], n1[1]+n2[1]]);
-    const cosHalf = Math.max(bis[0]*n1[0] + bis[1]*n1[1], 0.2); // clamp against near-degenerate corners
-    const miter = dist / cosHalf;
-    let cand = [p[0]-bis[0]*miter, p[1]-bis[1]*miter];
-    if(Math.hypot(cand[0]-c[0], cand[1]-c[1]) > Math.hypot(p[0]-c[0], p[1]-c[1])){
-      cand = [p[0]+bis[0]*miter, p[1]+bis[1]*miter]; // that direction was outward — flip
-    }
-    return cand;
-  });
-}
-
-function polyPerimeter(pts){
-  let p = 0;
-  for(let i=0;i<pts.length;i++){
-    const [x1,y1] = pts[i], [x2,y2] = pts[(i+1)%pts.length];
-    p += Math.hypot(x2-x1, y2-y1);
-  }
-  return p;
-}
+import { ringPanels } from './geom.js';
 
 export function computeSocket(params, footprintMM){
-  const { socket, socketHeight, socketInset, rateWood } = params;
+  const { socket, socketHeight, socketInset, socketSkipBack, thickness, rateWood } = params;
   if(!socket) return { parts: [], woodArea: 0, woodCost: 0 };
 
   const inset = Math.max(socketInset, 0);
-  const outer = offsetPolygonInward(footprintMM, inset);
-  const perimeter = polyPerimeter(outer); // mm
-  const area = (perimeter * socketHeight) / 1e6; // ring's material, perimeter × height, mm² -> m²
+  const panels = ringPanels(footprintMM, inset, thickness);
 
-  const parts = [{ name:'Socket ring', area, qty:1, material:'wood', kind:'area' }];
-  const woodCost = area * rateWood;
-  return { parts, woodArea: area, woodCost };
+  const parts = [];
+  panels.forEach((p, i) => {
+    if(p.isBack && socketSkipBack) return;
+    const name = (p.isBack ? 'Socket panel (back)' : `Socket panel ${i+1}`) + (p.needsCut ? ' *' : '');
+    parts.push({ name, w:Math.max(p.outerLen, p.innerLen), h:socketHeight, qty:1, material:'wood' });
+  });
+
+  let woodArea = 0;
+  for(const p of parts) woodArea += (p.w * p.h) / 1e6;
+  const woodCost = woodArea * rateWood;
+  return { parts, woodArea, woodCost };
 }
 
 // Renders the socket into its own group (kept separate from the shape's
@@ -70,16 +48,19 @@ export function computeSocket(params, footprintMM){
 // shape above it gets lifted). Returns the socket height in meters, which
 // the caller adds on top of its usual H/2 lift for the shape.
 export function renderSocket(params, footprintMM, helpers){
-  const { mm, addPolygon, woodMat } = helpers;
+  const { mm, addPolygon, woodMat, flagMat } = helpers;
   if(!params.socket) return 0;
 
   const inset = Math.max(params.socketInset, 0);
-  const outerMM = offsetPolygonInward(footprintMM, inset);
-  const innerMM = offsetPolygonInward(outerMM, params.thickness);
-  const outer = outerMM.map(([x,z]) => [mm(x), mm(z)]);
-  const inner = innerMM.map(([x,z]) => [mm(x), mm(z)]);
+  const panels = ringPanels(footprintMM, inset, params.thickness);
   const sh = mm(params.socketHeight);
+  const y = sh/2;
 
-  addPolygon(outer, sh, sh/2, woodMat, undefined, inner);
+  panels.forEach((p, i) => {
+    if(p.isBack && params.socketSkipBack) return;
+    const quadM = p.quad.map(([x,z]) => [mm(x), mm(z)]);
+    addPolygon(quadM, sh, y, p.needsCut ? flagMat : woodMat);
+  });
+
   return sh;
 }
