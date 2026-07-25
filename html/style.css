@@ -84,14 +84,23 @@
     display:grid;
     grid-template-columns: 300px 1fr 340px;
     gap:0;
-    min-height:calc(100vh - 68px);
+    /* fixed, not min-height: on a short screen the controls/output columns
+       scroll internally instead of stretching the whole page taller than
+       the window — otherwise the viewport (and anything docked to its
+       edges, like the reset-view button) can end up below the fold */
+    height:calc(100vh - 68px);
   }
   @media (max-width: 980px){
-    .layout{ grid-template-columns: 1fr; }
+    /* stacked layout reads top-to-bottom on a real page scroll instead —
+       independent per-column scrolling only makes sense side-by-side */
+    .layout{ grid-template-columns: 1fr; height:auto; }
+    .col{ overflow-y:visible; min-height:0; }
   }
 
   .col{
     padding:22px 24px;
+    overflow-y:auto;
+    min-height:0; /* let the grid item shrink below its content size so overflow-y actually scrolls instead of growing the row */
   }
   .col.controls{ border-right:1px solid var(--line-soft); }
   .col.output{ border-left:1px solid var(--line-soft); }
@@ -198,7 +207,7 @@
   }
 
   /* ---------- viewport ---------- */
-  .col.viewport{ padding:0; position:relative; display:flex; flex-direction:column; }
+  .col.viewport{ padding:0; position:relative; display:flex; flex-direction:column; overflow:hidden; }
   #canvas-wrap{ flex:1; position:relative; min-height:340px; }
   #canvas-wrap canvas{ display:block; }
   .viewport-hint{
