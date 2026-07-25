@@ -72,6 +72,8 @@
     height:34px;
     width:auto;
   }
+  .wordmark-logo .wordmark-text{ fill:var(--text); }
+  .wordmark-logo .wordmark-swirl{ fill:var(--wood); }
   .tagline{
     font-size:12.5px;
     color:var(--text-faint);
