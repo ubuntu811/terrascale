@@ -19,6 +19,7 @@
 // shape (you can always remove material, not add it back).
 
 import { ringPanels } from './geom.js';
+import { frontLayout } from './cube.js';
 
 function clampSides(width, depth, sideX, sideZ){
   const cx = Math.min(Math.max(width - sideX, 0), Math.max(width - 1, 0));
@@ -91,7 +92,8 @@ export const CornerShape = {
   },
 
   compute(params){
-    const { width, depth, height, thickness, sideX, sideZ, frontGlass, glassOverlap,
+    const { width, depth, height, thickness, sideX, sideZ, frontGlass, vent, ventHeight,
+            kick, kickHeight, kickGlass, glassOverlap,
             channelGlass, channelDepth, rateWood, rateGlass } = params;
     const t = thickness;
     const { cx, cz } = clampSides(width, depth, sideX, sideZ);
@@ -99,10 +101,6 @@ export const CornerShape = {
     const footprintMM = footprintPoints(width, depth, cx, cz);
     const panels = ringPanels(footprintMM, 0, t, this.ringOptions(params));
     const diagLen = panels[2].outerLen; // true P3-P4 distance
-    // channel track shrinks the actual glass opening, same idea as cube's front glass
-    const cd = (frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0;
-    const openLen = Math.max(diagLen - 2*cd, 1);
-    const openH = Math.max(innerH - 2*cd, 1);
 
     const parts = [];
     panels.forEach((p, i) => {
@@ -110,16 +108,26 @@ export const CornerShape = {
       const name = WALL_NAMES[i] + (p.needsCut ? ' *' : '');
       parts.push({ name, w:Math.max(p.outerLen, p.innerLen, 1), h:innerH, qty:1, material:'wood' });
     });
-    // the angled viewing face — same sliding-pane reasoning as cube's front:
-    // a single fixed pane can't open, so glass here is two overlapping panes
-    // sliding along the diagonal. A solid (non-glass) corner face has no
-    // reason to be split, so it stays one fixed panel.
+    // the angled viewing face stacks the same way cube's front does: [vent
+    // strip] [openable glass, in channel] [kick panel] — only meaningful
+    // alongside glass, same as cube (a solid face has no zone to open, so
+    // it stays one fixed panel, no vent/kick split).
     if(frontGlass){
+      const L = frontLayout(diagLen, innerH, { vent, ventHeight, kick, kickHeight, channelGlass, channelDepth });
+      if(vent){
+        parts.push({ name:'Ventilation strip', w:diagLen, h:L.ventH, qty:1, material:'wood' });
+      }
+      if(kick){
+        parts.push({ name:'Kick panel (soil retainer)', w:diagLen, h:L.kickH, qty:1, material: kickGlass ? 'glass' : 'wood' });
+      }
+      // same sliding-pane reasoning as cube's front: a single fixed pane
+      // can't open, so glass here is two overlapping panes sliding along
+      // the diagonal.
       const overlap = Math.max(glassOverlap, 0);
-      const paneLen = (openLen + overlap) / 2;
-      parts.push({ name:'Corner panel (sliding)', w:paneLen, h:openH, qty:2, material:'glass' });
-      if(cd > 0){
-        const runLength = 2*diagLen + 2*innerH; // perimeter of the opening the track follows
+      const paneLen = (L.glassW + overlap) / 2;
+      parts.push({ name:'Corner panel (sliding)', w:paneLen, h:L.glassH, qty:2, material:'glass' });
+      if(L.cd > 0){
+        const runLength = 2*diagLen + 2*L.midH; // perimeter of the openable zone the track follows
         parts.push({ name:'Corner channel track', w:runLength, h:null, qty:1, material:'hardware', kind:'length' });
       }
     } else {
@@ -154,14 +162,18 @@ export const CornerShape = {
 
     const invalid = cx <= 0 || cz <= 0 || cx >= width || cz >= depth
       || innerH <= 0 || (width - 2*t) <= 0 || panels[1].innerLen <= 0 || panels[3].innerLen <= 0
-      || (cd > 0 && (diagLen <= 2*cd || innerH <= 2*cd));
+      || (frontGlass && kick && kickHeight >= innerH)
+      || (frontGlass && vent && kick && (ventHeight + kickHeight) >= innerH)
+      || (frontGlass && channelGlass && channelDepth > 0 &&
+          frontLayout(diagLen, innerH, { vent, ventHeight, kick, kickHeight, channelGlass, channelDepth }).midH <= 2*channelDepth);
 
     return { parts, woodArea, glassArea, woodCost, glassCost, total, invalid, angleFromFront, angleFromRight };
   },
 
   render(group, params, result, helpers){
     const { mm, addBox, addPolygon, woodMat, glassMat, trackMat, flagMat } = helpers;
-    const { width, depth, height, thickness, frontGlass, glassOverlap, channelGlass, channelDepth } = params;
+    const { width, depth, height, thickness, frontGlass, vent, ventHeight, kick, kickHeight, kickGlass,
+            glassOverlap, channelGlass, channelDepth } = params;
     const { cx: cx_mm, cz: cz_mm } = clampSides(width, depth, params.sideX, params.sideZ);
     const t = mm(thickness), H = mm(height);
     const innerH = H - 2*t;
@@ -185,41 +197,55 @@ export const CornerShape = {
     const W = mm(width), D = mm(depth);
     const cx = mm(cx_mm), cz = mm(cz_mm);
     const L = mm(panels[2].outerLen);
-    const cd = mm((frontGlass && channelGlass) ? Math.max(channelDepth, 0) : 0);
     const nx = cz / L, nz = cx / L;              // outward unit normal
     const dx = cx / L, dz = -cz / L;             // unit direction along P3->P4
     const midX = W/2 - cx/2 - nx*t/2, midZ = D/2 - cz/2 - nz*t/2;
     const rotY = Math.atan2(cz, cx);
 
-    if(cd > 0){
-      // channel track frame — thin strips ringing the opening the glass
-      // seats into, same idea as cube's, but in the rotated tangent/normal
-      // frame instead of plain X/Z
-      const trackDepth = t * 0.8;
-      const halfLen = L/2, halfH = innerH/2;
-      addBox(L, cd, trackDepth, midX, halfH - cd/2, midZ, trackMat, undefined, rotY); // top
-      addBox(L, cd, trackDepth, midX, -(halfH - cd/2), midZ, trackMat, undefined, rotY); // bottom
-      addBox(cd, innerH - 2*cd, trackDepth,
-        midX - dx*(halfLen - cd/2), 0, midZ - dz*(halfLen - cd/2), trackMat, undefined, rotY); // near end
-      addBox(cd, innerH - 2*cd, trackDepth,
-        midX + dx*(halfLen - cd/2), 0, midZ + dz*(halfLen - cd/2), trackMat, undefined, rotY); // far end
-    }
-
-    // the actual opening the glass (or solid panel) sits in — shrunk by the
-    // channel track's insertion depth on every side it's captured by, same
-    // reasoning as cube's glassW/glassH
-    const openLen = Math.max(L - 2*cd, 0.001);
-    const openH = Math.max(innerH - 2*cd, 0.001);
-
     if(frontGlass){
+      // same [vent strip] [openable, in channel] [kick panel] stack as
+      // cube's front — see frontLayout — just in this panel's own local Y
+      // (vent/kick don't shift in the tangent/normal plane, only in height)
+      const layout = frontLayout(panels[2].outerLen, height - 2*thickness,
+        { vent, ventHeight, kick, kickHeight, channelGlass, channelDepth });
+      const midY = mm(layout.midY), midH = mm(layout.midH), cd = mm(layout.cd);
+
+      if(vent){
+        addBox(L, mm(layout.ventH), t, midX, mm(layout.ventY), midZ, woodMat, undefined, rotY);
+      }
+      if(kick){
+        addBox(L, mm(layout.kickH), t, midX, mm(layout.kickY), midZ,
+          kickGlass ? glassMat : woodMat, kickGlass ? 0x6FA8A0 : undefined, rotY);
+      }
+
+      if(cd > 0){
+        // channel track frame — thin strips ringing the opening the glass
+        // seats into, same idea as cube's, but in the rotated tangent/normal
+        // frame instead of plain X/Z
+        const trackDepth = t * 0.8;
+        const halfLen = L/2, halfMidH = midH/2;
+        addBox(L, cd, trackDepth, midX, midY + halfMidH - cd/2, midZ, trackMat, undefined, rotY); // top
+        addBox(L, cd, trackDepth, midX, midY - (halfMidH - cd/2), midZ, trackMat, undefined, rotY); // bottom
+        addBox(cd, midH - 2*cd, trackDepth,
+          midX - dx*(halfLen - cd/2), midY, midZ - dz*(halfLen - cd/2), trackMat, undefined, rotY); // near end
+        addBox(cd, midH - 2*cd, trackDepth,
+          midX + dx*(halfLen - cd/2), midY, midZ + dz*(halfLen - cd/2), trackMat, undefined, rotY); // far end
+      }
+
+      // the actual opening the glass sits in — shrunk by the channel
+      // track's insertion depth on every side it's captured by, same
+      // reasoning as cube's glassW/glassH
+      const openLen = Math.max(L - 2*cd, 0.001);
+      const openH = Math.max(midH - 2*cd, 0.001);
+
       // two sliding panes on separate parallel tracks, overlapping in the middle
       const glassT = mm(GLASS_THICKNESS_MM);
       const overlap = Math.max(mm(glassOverlap), 0);
       const paneLen = (openLen + overlap) / 2;
       const along = (openLen - overlap) / 4;
       const gap = mm(6) / 2; // separates the two tracks visually/physically
-      addBox(paneLen, openH, glassT, midX - dx*along - nx*gap, 0, midZ - dz*along - nz*gap, glassMat, 0x6FA8A0, rotY);
-      addBox(paneLen, openH, glassT, midX + dx*along + nx*gap, 0, midZ + dz*along + nz*gap, glassMat, 0x6FA8A0, rotY);
+      addBox(paneLen, openH, glassT, midX - dx*along - nx*gap, midY, midZ - dz*along - nz*gap, glassMat, 0x6FA8A0, rotY);
+      addBox(paneLen, openH, glassT, midX + dx*along + nx*gap, midY, midZ + dz*along + nz*gap, glassMat, 0x6FA8A0, rotY);
     } else {
       addBox(L, innerH, t, midX, 0, midZ, flagMat, undefined, rotY);
     }

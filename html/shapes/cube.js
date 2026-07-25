@@ -7,9 +7,11 @@
 // Front face stacks, top to bottom: [vent strip] [openable glass, in channel] [kick panel].
 // The kick panel is a fixed, non-opening panel so substrate/soil doesn't spill out
 // every time the glass is opened. Both the BOM calc and the 3D render read this
-// same function so the numbers can never drift apart.
-function frontLayout(innerW, innerH, p){
-  const ventH = p.vent ? 30 : 0;
+// same function so the numbers can never drift apart. Shared with corner.js's
+// diagonal face — purely geometric (a width + a height in, some zone heights
+// out), nothing cube-specific about it.
+export function frontLayout(innerW, innerH, p){
+  const ventH = p.vent ? Math.min(Math.max(p.ventHeight, 0), innerH) : 0;
   const kickH = p.kick ? Math.min(Math.max(p.kickHeight, 0), innerH) : 0;
   const midH  = Math.max(innerH - ventH - kickH, 1);
   const midY  = (kickH - ventH) / 2;      // center of the openable zone, relative to front center
@@ -27,7 +29,8 @@ export const CubeShape = {
 
   // Outer footprint in the XZ plane (mm) — used by shared accessories like
   // the floor socket, which need to know the shape's outline without caring
-  // about its internal wall/glass layout.
+  // about its internal wall/glass layout. Edge order: 0 left, 1 front,
+  // 2 right, 3 back.
   footprint(params){
     const { width, depth } = params;
     return [
@@ -38,8 +41,16 @@ export const CubeShape = {
     ];
   },
 
+  // Exposed so the floor socket can build with the same reference/square-
+  // corner preference the walls already use above: left and right run full
+  // depth (reference at every corner they touch), front and back are
+  // crosscut short by one thickness at each end to fit between them.
+  ringOptions(params){
+    return { squareCorners: !!params.square90, referenceAt: { 0:0, 1:0, 2:2, 3:2 } };
+  },
+
   compute(params){
-    const {width, height, depth, thickness, frontGlass, vent, kick, kickHeight, kickGlass,
+    const {width, height, depth, thickness, frontGlass, vent, ventHeight, kick, kickHeight, kickGlass,
            channelGlass, channelDepth, glassOverlap, rateWood, rateGlass} = params;
     const t = thickness;
     const innerW = Math.max(width - 2*t, 1);
@@ -60,7 +71,7 @@ export const CubeShape = {
 
     // front — glass or wood
     if(frontGlass){
-      const L = frontLayout(innerW, innerH, {vent, kick, kickHeight, channelGlass, channelDepth});
+      const L = frontLayout(innerW, innerH, {vent, ventHeight, kick, kickHeight, channelGlass, channelDepth});
       if(vent){
         parts.push({ name:'Ventilation strip', w:innerW, h:L.ventH, qty:1, material:'wood' });
       }
@@ -101,16 +112,16 @@ export const CubeShape = {
 
     const invalid = innerW <= 0 || innerH <= 0 || (2*t >= width) || (2*t >= height)
       || (frontGlass && kick && kickHeight >= innerH)
-      || (frontGlass && vent && kick && (30 + kickHeight) >= innerH)
+      || (frontGlass && vent && kick && (ventHeight + kickHeight) >= innerH)
       || (frontGlass && channelGlass && channelDepth > 0 &&
-          (frontLayout(innerW, innerH, {vent, kick, kickHeight, channelGlass, channelDepth}).midH <= 2*channelDepth));
+          (frontLayout(innerW, innerH, {vent, ventHeight, kick, kickHeight, channelGlass, channelDepth}).midH <= 2*channelDepth));
 
     return { parts, woodArea, glassArea, woodCost, glassCost, total, invalid };
   },
 
   render(group, params, result, helpers){
     const {mm, addBox, woodMat, glassMat, trackMat} = helpers;
-    const {width, height, depth, thickness, frontGlass, vent, kick, kickHeight, kickGlass,
+    const {width, height, depth, thickness, frontGlass, vent, ventHeight, kick, kickHeight, kickGlass,
            channelGlass, channelDepth, glassOverlap} = params;
     const t = mm(thickness), W = mm(width), H = mm(height), D = mm(depth);
     const innerW = W - 2*t, innerH = H - 2*t;
@@ -127,7 +138,7 @@ export const CubeShape = {
 
     // front — vent (top) / kick panel (bottom, retains substrate) / openable glass (middle)
     if(frontGlass){
-      const L = frontLayout(innerW_mm, innerH_mm, {vent, kick, kickHeight, channelGlass, channelDepth});
+      const L = frontLayout(innerW_mm, innerH_mm, {vent, ventHeight, kick, kickHeight, channelGlass, channelDepth});
       const frontZ = D/2 - t/2;
 
       if(vent){

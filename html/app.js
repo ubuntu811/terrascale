@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 const inputs = {
   width: $('width'), height: $('height'), depth: $('depth'),
   thickness: $('thickness'), sideX: $('sideX'), sideZ: $('sideZ'),
-  frontGlass: $('frontGlass'), vent: $('vent'),
+  frontGlass: $('frontGlass'), vent: $('vent'), ventHeight: $('ventHeight'),
   kick: $('kick'), kickHeight: $('kickHeight'), kickGlass: $('kickGlass'),
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
   glassOverlap: $('glassOverlap'),
@@ -78,6 +78,7 @@ function loadFromURL(){
   if(p.has('sidez')) inputs.sideZ.value = p.get('sidez');
   if(p.has('glass')) inputs.frontGlass.checked = p.get('glass') === '1';
   if(p.has('vent')) inputs.vent.checked = p.get('vent') === '1';
+  if(p.has('venth')) inputs.ventHeight.value = p.get('venth');
   if(p.has('kick')) inputs.kick.checked = p.get('kick') === '1';
   if(p.has('kickh')) inputs.kickHeight.value = p.get('kickh');
   if(p.has('kickg')) inputs.kickGlass.checked = p.get('kickg') === '1';
@@ -88,6 +89,7 @@ function loadFromURL(){
   if(p.has('sockh')) inputs.socketHeight.value = p.get('sockh');
   if(p.has('socki')) inputs.socketInset.value = p.get('socki');
   if(p.has('sockb')) inputs.socketSkipBack.checked = p.get('sockb') === '1';
+  if(p.has('sq90')) inputs.square90.checked = p.get('sq90') === '1';
   if(p.has('rw')) inputs.rateWood.value = p.get('rw');
   if(p.has('rg')) inputs.rateGlass.value = p.get('rg');
 }
@@ -113,6 +115,7 @@ function syncURL(){
   p.set('sidez', inputs.sideZ.value);
   p.set('glass', inputs.frontGlass.checked ? '1':'0');
   p.set('vent', inputs.vent.checked ? '1':'0');
+  p.set('venth', inputs.ventHeight.value);
   p.set('kick', inputs.kick.checked ? '1':'0');
   p.set('kickh', inputs.kickHeight.value);
   p.set('kickg', inputs.kickGlass.checked ? '1':'0');
@@ -123,6 +126,7 @@ function syncURL(){
   p.set('sockh', inputs.socketHeight.value);
   p.set('socki', inputs.socketInset.value);
   p.set('sockb', inputs.socketSkipBack.checked ? '1':'0');
+  p.set('sq90', inputs.square90.checked ? '1':'0');
   p.set('rw', inputs.rateWood.value);
   p.set('rg', inputs.rateGlass.value);
   try {
@@ -359,6 +363,7 @@ function currentParams(){
     sideZ: +inputs.sideZ.value,
     frontGlass: inputs.frontGlass.checked,
     vent: inputs.vent.checked,
+    ventHeight: +inputs.ventHeight.value,
     kick: inputs.kick.checked,
     kickHeight: +inputs.kickHeight.value,
     kickGlass: inputs.kickGlass.checked,
@@ -407,6 +412,11 @@ function refresh(){
   inputs.kickHeight.disabled = !kickActive;
   inputs.kick.disabled = !params.frontGlass;
   inputs.kickGlass.disabled = !kickActive;
+
+  const ventActive = params.frontGlass && params.vent;
+  $('ventHeightField').style.opacity = ventActive ? '1' : '0.4';
+  inputs.ventHeight.disabled = !ventActive;
+  inputs.vent.disabled = !params.frontGlass;
 
   // cut list table
   const body = $('cutlistBody');
@@ -476,6 +486,7 @@ side_x: ${params.sideX}
 side_z: ${params.sideZ}
 front_glass: ${params.frontGlass}
 vent: ${params.vent}
+vent_height: ${params.ventHeight}
 kick: ${params.kick}
 kick_height: ${params.kickHeight}
 kick_glass: ${params.kickGlass}
@@ -486,6 +497,7 @@ socket: ${params.socket}
 socket_height: ${params.socketHeight}
 socket_inset: ${params.socketInset}
 socket_skip_back: ${params.socketSkipBack}
+square_90: ${params.square90}
 rate_wood: ${params.rateWood}
 rate_glass: ${params.rateGlass}
 ref: ${hash}
@@ -569,6 +581,7 @@ $('importFile').addEventListener('change', (e) => {
     if(data.side_z) inputs.sideZ.value = data.side_z;
     if(data.front_glass) inputs.frontGlass.checked = data.front_glass === 'true';
     if(data.vent) inputs.vent.checked = data.vent === 'true';
+    if(data.vent_height) inputs.ventHeight.value = data.vent_height;
     if(data.kick) inputs.kick.checked = data.kick === 'true';
     if(data.kick_height) inputs.kickHeight.value = data.kick_height;
     if(data.kick_glass) inputs.kickGlass.checked = data.kick_glass === 'true';
@@ -579,6 +592,7 @@ $('importFile').addEventListener('change', (e) => {
     if(data.socket_height) inputs.socketHeight.value = data.socket_height;
     if(data.socket_inset) inputs.socketInset.value = data.socket_inset;
     if(data.socket_skip_back) inputs.socketSkipBack.checked = data.socket_skip_back === 'true';
+    if(data.square_90) inputs.square90.checked = data.square_90 === 'true';
     if(data.rate_wood) inputs.rateWood.value = data.rate_wood;
     if(data.rate_glass) inputs.rateGlass.value = data.rate_glass;
     refresh();

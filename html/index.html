@@ -200,25 +200,25 @@ m158 -161 c43 -18 68 -71 61 -127 -13 -97 -121 -269 -262 -416 -178 -187 -327
         <span class="slider"></span>
       </label>
     </div>
-    <div class="toggle-row" data-shape="corner">
+    <div class="toggle-row">
       <span>Prefer 90° cuts (angle only where unavoidable)</span>
       <label class="switch">
         <input type="checkbox" id="square90" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="toggle-row" data-shape="cube">
+    <div class="toggle-row">
       <span>Solid bottom (soil retainer)</span>
       <label class="switch">
         <input type="checkbox" id="kick" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="field pulled-up" id="kickHeightField" data-shape="cube">
+    <div class="field pulled-up" id="kickHeightField">
       <label>Kick panel height <span class="unit">mm</span></label>
       <input type="number" id="kickHeight" value="100" min="0" step="10">
     </div>
-    <div class="toggle-row" data-shape="cube">
+    <div class="toggle-row">
       <span>Kick panel is glass (else wood)</span>
       <label class="switch">
         <input type="checkbox" id="kickGlass">
@@ -240,12 +240,16 @@ m158 -161 c43 -18 68 -71 61 -127 -13 -97 -121 -269 -262 -416 -178 -187 -327
       <label>Sliding pane overlap <span class="unit">mm</span></label>
       <input type="number" id="glassOverlap" value="40" min="0" step="5">
     </div>
-    <div class="toggle-row" data-shape="cube">
+    <div class="toggle-row">
       <span>Ventilation strip (front, top)</span>
       <label class="switch">
         <input type="checkbox" id="vent">
         <span class="slider"></span>
       </label>
+    </div>
+    <div class="field pulled-up" id="ventHeightField">
+      <label>Vent strip height <span class="unit">mm</span></label>
+      <input type="number" id="ventHeight" value="30" min="0" step="5">
     </div>
 
     <div class="rates">
