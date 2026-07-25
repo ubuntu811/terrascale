@@ -69,7 +69,7 @@
   }
   .wordmark-logo{
     display:block;
-    height:34px;
+    height:56px;
     width:auto;
   }
   .wordmark-logo .wordmark-text{ fill:var(--text); }
