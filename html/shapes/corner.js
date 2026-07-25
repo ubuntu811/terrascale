@@ -55,13 +55,21 @@ const GLASS_THICKNESS_MM = 4;
 
 const WALL_NAMES = ['Side panel (left)', 'Front infill panel', null, 'Side panel (right, cut)', 'Back panel'];
 
-// left (0) and right-side (3) are the reference walls at their 90° ends —
-// matching the real construction (side panels run full length; front-infill
-// and back are crosscut to butt against them) — same convention cube's own
-// walls already use. Only meaningful when params.square90 is on; the two
-// genuinely non-90° corners (front-infill–diagonal, diagonal–right-side)
-// always miter regardless, there's no square alternative for those.
-const REFERENCE_EDGES = new Set([0, 3]);
+// Which edge is the full-length "reference" one at each 90° vertex — the
+// other is crosscut short to butt against it, so its seam is hidden behind
+// the reference edge's own uncut corner. left (0) and back (4) sit flush
+// against the room's actual walls once installed — nobody ever sees that
+// side — so front-infill (1) and right-side (3), the two faces that DO
+// show, get the clean full-length corner instead, matching how a person
+// building this would naturally hide the ugly joint behind the visible
+// one rather than the other way round. The P1 vertex (left×back) is
+// entirely hidden either way, so which of the two "wins" there is
+// arbitrary — left is picked only because exactly one edge per 90° vertex
+// must be named, or that corner is left uncovered. Only meaningful when
+// params.square90 is on; the two genuinely non-90° corners (front-infill–
+// diagonal, diagonal–right-side) always miter regardless, there's no
+// square alternative for those.
+const REFERENCE_AT = { 0: 0, 1: 1, 4: 3 };
 
 export const CornerShape = {
   id: 'corner',
@@ -79,7 +87,7 @@ export const CornerShape = {
   // Exposed so shared accessories (the floor socket) can build with the same
   // reference/square-corner preference the walls use below.
   ringOptions(params){
-    return { squareCorners: !!params.square90, referenceEdges: REFERENCE_EDGES };
+    return { squareCorners: !!params.square90, referenceAt: REFERENCE_AT };
   },
 
   compute(params){

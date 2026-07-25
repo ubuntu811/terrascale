@@ -79,12 +79,18 @@ function edgeInwardNormal(footprint, edgeIdx){
 // boundary: at a genuinely non-90° corner, always a true bisector miter —
 // there's no square alternative, the angle depends on the shape's own
 // numbers. At a plain 90° corner, it picks a mitered (45°-cut) join either
-// way, or — matching how a box is actually usually built — one edge (in
-// `opts.referenceEdges`) runs full length through the corner while the
-// other is simply crosscut short by `thickness` to butt against it, no
-// angle cut needed at all.
+// way, or — matching how a box is actually usually built — one of the two
+// edges meeting there runs full length through the corner while the other
+// is simply crosscut short by `thickness` to butt against it, no angle cut
+// needed at all. `opts.referenceAt` says which: a {vertexIndex: edgeIndex}
+// map naming, per 90° vertex, which of its two edges is the reference one
+// there — per-vertex rather than per-edge, since the same edge can be the
+// full-length reference at one of its own ends and the crosscut-short one
+// at the other (e.g. a panel that's the clean reference where it meets a
+// visible face, but tucks in behind a hidden one at its far end). Exactly
+// one edge must be named per 90° vertex, or that corner is left uncovered.
 export function ringPanels(footprint, insetOuter, thickness, opts = {}){
-  const { squareCorners = false, referenceEdges = new Set() } = opts;
+  const { squareCorners = false, referenceAt = {} } = opts;
   const n = footprint.length;
   // the true, correctly-shrunk-by-insetOuter boundary this panel ring
   // actually stands on — every edge's outer face sits here, always mitered
@@ -95,11 +101,12 @@ export function ringPanels(footprint, insetOuter, thickness, opts = {}){
   // inward from the outer boundary along that edge's own normal (0 for the
   // outer face itself, `thickness` for the inner face) — mitered, unless
   // this corner is a plain 90° one AND squareCorners asked for a square
-  // join there. At a square join, a non-reference edge is crosscut short by
-  // exactly `thickness` at this end — on BOTH its outer and inner face, the
-  // same amount, since crosscutting a board doesn't taper its thickness —
-  // so its outer face butts the reference edge's un-cut corner exactly as
-  // its inner face does, instead of leaving the panel a tapered trapezoid.
+  // join there. At a square join, the non-reference edge is crosscut short
+  // by exactly `thickness` at this end — on BOTH its outer and inner face,
+  // the same amount, since crosscutting a board doesn't taper its
+  // thickness — so its outer face butts the reference edge's un-cut corner
+  // exactly as its inner face does, instead of leaving the panel a tapered
+  // trapezoid.
   function point(edgeIdx, vertexIdx, normalDist, miterSet){
     if(!squareCorners || !isRightAngle(interiorAngleDeg(outer, vertexIdx))){
       return miterSet[vertexIdx];
@@ -107,7 +114,7 @@ export function ringPanels(footprint, insetOuter, thickness, opts = {}){
     const [nx, ny] = edgeInwardNormal(outer, edgeIdx);
     let [x, y] = outer[vertexIdx];
     x += nx*normalDist; y += ny*normalDist;
-    if(!referenceEdges.has(edgeIdx)){
+    if(referenceAt[vertexIdx] !== edgeIdx){
       const a = outer[edgeIdx], b = outer[(edgeIdx+1)%n];
       let [tx, ty] = norm([b[0]-a[0], b[1]-a[1]]);
       const sign = vertexIdx === edgeIdx ? 1 : -1; // start vertex: forward; end vertex: back
