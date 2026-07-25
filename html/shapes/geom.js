@@ -91,22 +91,23 @@ export function ringPanels(footprint, insetOuter, thickness, opts = {}){
   const outer = insetOuter > 0 ? offsetPolygonInward(footprint, insetOuter) : footprint;
   const innerMiter = offsetPolygonInward(outer, thickness);
 
-  // The point where edge `edgeIdx` reaches vertex `vertexIdx` of the OUTER
-  // boundary, cut inward by the panel's own `thickness` — mitered, unless
+  // The point where edge `edgeIdx` reaches vertex `vertexIdx`, `normalDist`
+  // inward from the outer boundary along that edge's own normal (0 for the
+  // outer face itself, `thickness` for the inner face) — mitered, unless
   // this corner is a plain 90° one AND squareCorners asked for a square
-  // join there.
-  function innerPoint(edgeIdx, vertexIdx){
+  // join there. At a square join, a non-reference edge is crosscut short by
+  // exactly `thickness` at this end — on BOTH its outer and inner face, the
+  // same amount, since crosscutting a board doesn't taper its thickness —
+  // so its outer face butts the reference edge's un-cut corner exactly as
+  // its inner face does, instead of leaving the panel a tapered trapezoid.
+  function point(edgeIdx, vertexIdx, normalDist, miterSet){
     if(!squareCorners || !isRightAngle(interiorAngleDeg(outer, vertexIdx))){
-      return innerMiter[vertexIdx];
+      return miterSet[vertexIdx];
     }
     const [nx, ny] = edgeInwardNormal(outer, edgeIdx);
     let [x, y] = outer[vertexIdx];
-    x += nx*thickness; y += ny*thickness;
+    x += nx*normalDist; y += ny*normalDist;
     if(!referenceEdges.has(edgeIdx)){
-      // the non-reference edge butts against the reference one — crosscut
-      // short by exactly `thickness` at this end, same amount whether this
-      // is the outer or inner face (a board's width doesn't taper along its
-      // own thickness), so it meets the reference edge's un-cut corner.
       const a = outer[edgeIdx], b = outer[(edgeIdx+1)%n];
       let [tx, ty] = norm([b[0]-a[0], b[1]-a[1]]);
       const sign = vertexIdx === edgeIdx ? 1 : -1; // start vertex: forward; end vertex: back
@@ -117,8 +118,10 @@ export function ringPanels(footprint, insetOuter, thickness, opts = {}){
 
   return footprint.map((_, i) => {
     const j = (i+1)%n;
-    const oa = outer[i], ob = outer[j];
-    const ia = innerPoint(i, i), ib = innerPoint(i, j);
+    const oa = point(i, i, 0, outer);
+    const ob = point(i, j, 0, outer);
+    const ia = point(i, i, thickness, innerMiter);
+    const ib = point(i, j, thickness, innerMiter);
     const outerLen = Math.hypot(ob[0]-oa[0], ob[1]-oa[1]);
     const innerLen = Math.hypot(ib[0]-ia[0], ib[1]-ia[1]);
     // a plain 90° corner at both ends is always a trivial 45° miter either
