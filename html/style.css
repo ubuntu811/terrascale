@@ -223,6 +223,12 @@
     font-size:10px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.08em;
     margin-top:4px;
   }
+  button.btn.reset-view{
+    position:absolute; bottom:14px; right:18px;
+    font-size:11px; padding:6px 12px;
+    background:var(--bg-raised); opacity:0.85;
+  }
+  button.btn.reset-view:hover{ opacity:1; }
   .fit-warning{
     position:absolute; top:18px; left:18px;
     background:rgba(201,116,98,0.12);

@@ -287,7 +287,8 @@ function rebuildScene(params, result){
   scene.add(socketGroup); // stays at floor level regardless of the shape's lift
 
   // frame camera roughly to size — but not if the user has already grabbed
-  // the view themselves; clipping planes still need to track scale either way
+  // the view themselves; clipping planes and zoom limits still need to
+  // track scale either way
   const totalH = H + socketLift;
   const maxDim = Math.max(W,totalH,D);
   if(!viewLocked){
@@ -296,6 +297,23 @@ function rebuildScene(params, result){
   }
   camera.near = maxDim/100; camera.far = maxDim*50;
   camera.updateProjectionMatrix();
+  // Without these, a single large scroll delta (common on trackpads, which
+  // report one gesture as a big accumulated deltaY rather than one "notch")
+  // can dolly the camera to near-zero distance from the target in one go —
+  // effectively inside the geometry, near-clipped to a blank/black view with
+  // no gradual way back out. Clamping to a sane range relative to the
+  // object's own size keeps zoom recoverable either direction.
+  controls.minDistance = maxDim*0.35;
+  controls.maxDistance = maxDim*6;
+}
+
+// Re-frames the camera to the current shape, as if freshly loaded — the way
+// back if orbiting/zooming ever leaves the view somewhere the geometry
+// can't be found again.
+function resetView(){
+  viewLocked = false;
+  if(lastParams) rebuildScene(lastParams, lastResult);
+  controls.update();
 }
 
 function resize(){
@@ -503,6 +521,8 @@ from the parameters to confirm this file wasn't edited by hand after export.
 Calculated locally in your browser — terra-scale never received or stored this data.
 `;
 }
+
+$('resetViewBtn').addEventListener('click', resetView);
 
 $('exportBtn').addEventListener('click', () => {
   const hash = $('hashOut').textContent.replace('#','');
