@@ -30,12 +30,14 @@
 //
 // square90 governs how those top/bottom joints are cut, same choice this
 // app already offers for footprint corners: ON (default) keeps the flat top
-// and knee wall as plain, simple square-cut boxes, with the slanted piece's
-// own two ends tucked a little *under* them (a small, invisible overlap —
-// see roofJoinery); OFF gives all three pieces a true bisector miter instead,
-// so they meet in one continuous flush plane with no overlap, at the cost of
-// an angled cut on the flat top and knee wall too, not just the slanted
-// piece.
+// and knee wall as plain, simple square-cut boxes — the slanted piece is
+// the one piece here with a genuinely non-90° cut, at both ends: plumb
+// (vertical) at the front, matching the flat top's own straight back face;
+// level (horizontal) at the back, matching the knee wall's own straight top
+// face. Both meet their neighbor exactly, zero overlap, zero gap. OFF gives
+// all three pieces a true bisector miter instead — a different (also
+// zero-overlap) cut, for anyone who'd rather split the angle three ways
+// than put it entirely on the slanted piece.
 
 import { frontLayout } from './cube.js';
 
@@ -50,6 +52,18 @@ function polyArea(pts){
 
 function norm(v){ const l = Math.hypot(v[0], v[1]) || 1; return [v[0]/l, v[1]/l]; }
 
+// Where a line through p1,p2 crosses a vertical line Z=zVal / a horizontal
+// line Y=yVal — used to find exactly where the slanted piece's own inner
+// (underside) edge meets each neighbor's own fixed, unmoving surface.
+function crossVertical(p1, p2, zVal){
+  const f = (zVal-p1[0]) / (p2[0]-p1[0]);
+  return [zVal, p1[1] + f*(p2[1]-p1[1])];
+}
+function crossHorizontal(p1, p2, yVal){
+  const f = (yVal-p1[1]) / (p2[1]-p1[1]);
+  return [p1[0] + f*(p2[0]-p1[0]), yVal];
+}
+
 // Bisector offset vector for one interior vertex of an open chain, given the
 // two adjacent segments' own INWARD normals — same bisector construction as
 // geom.js's offsetPolygonInward, just for a single vertex instead of a whole
@@ -63,18 +77,42 @@ function miterOffset(inNormal1, inNormal2, dist){
 }
 
 // Roof/knee-wall joinery in the Y-Z plane (any consistent unit — called with
-// raw mm from compute(), meters from render()). The OUTER (visible) surface
-// always runs through the flat top's own true corner (Of) and the knee
-// wall's own true corner (Ob) exactly — that's the shape's actual
-// dimensions, unaffected by joinery style. squareCorners picks how the
-// UNDERSIDE is cut at those same two points:
-//  - true: a plain perpendicular offset from Of/Ob — the flat top and knee
-//    wall stay simple squared boxes, and the slanted piece's own ends,
-//    cut square to its own face, simply tuck a little under/behind them.
-//    Overlapping solid wood is invisible, so that's harmless, not a defect.
-//  - false: a true bisector miter at both joints (innerB, innerC), so all
-//    three pieces meet in one continuous flush plane with zero overlap.
-function roofJoinery(D, FD, H, KH, t, squareCorners){
+// raw mm from compute(), meters from render()). Of and Ob are the flat top's
+// and the knee wall's own TRUE corners — the shape's actual dimensions,
+// always sitting exactly on the visible roofline regardless of joinery
+// style. squareCorners picks how the three pieces actually meet there; when
+// it's on, insertFromTop further picks HOW the slanted piece (the one piece
+// with a genuinely non-90° cut) meets its two simple, square-cut neighbors:
+//  - insertFromTop: cut PLUMB at the front and LEVEL at the back — a
+//    vertical line through Of (matching the flat top's own vertical back
+//    face) crossing the slanted piece's own inner edge gives innerB; a
+//    horizontal line through Ob (matching the knee wall's own horizontal
+//    top face) crossing that same inner edge gives innerC. Both boards meet
+//    exactly, zero overlap, flush outer surface. Two real downsides though:
+//    the board-to-board seam this creates has some end-grain exposed right
+//    at the visible/interior transition (wants a bead of sealant at that
+//    joint), and the corner's own angle at Of tightens toward 0° as the
+//    slope steepens (arccos of the slope's own vertical component) —
+//    an increasingly fragile sliver, not a knife-edge you can actually cut
+//    at steep pitches.
+//  - !insertFromTop ("from bottom", the default): a plain perpendicular
+//    offset from Of/Ob instead — the slanted piece's own cut stays square
+//    to ITS OWN face regardless of slope (never an acute sliver), and
+//    pokes slightly forward into the flat top/knee wall's own material
+//    rather than butting cut-edge to cut-edge. The flat top and knee wall
+//    are plain rectangles in every mode here — the only piece that ever
+//    needs a hand-cut angle is the slant, and this is the only mode where
+//    that raw, unsealed cut ends up hidden behind the neighbor's own
+//    face instead of exposed at a seam. That matters in practice: square
+//    panels can be ordered pre-sealed/edge-banded from the manufacturer,
+//    but an angled cut you make yourself never seals as reliably — so
+//    hiding it beats leaving it flush and exposed. The trade-off is a
+//    small (harmless — solid wood inside solid wood is invisible) overlap
+//    instead of a perfectly flush joint.
+//  - squareCorners off: a true bisector miter at both joints (innerB,
+//    innerC) regardless of insertFromTop, so all three pieces meet in one
+//    continuous flush plane with zero overlap.
+function roofJoinery(D, FD, H, KH, t, squareCorners, insertFromTop){
   const Of = [D/2 - FD, H/2];
   const Ob = [-D/2, -H/2 + KH];
   const runZ = Of[0]-Ob[0], runY = Of[1]-Ob[1];
@@ -85,8 +123,15 @@ function roofJoinery(D, FD, H, KH, t, squareCorners){
 
   let innerB, innerC;
   if(squareCorners){
-    innerB = [Of[0] - nz*t, Of[1] - ny*t];
-    innerC = [Ob[0] - nz*t, Ob[1] - ny*t];
+    if(insertFromTop){
+      const OfUnder = [Of[0] - nz*t, Of[1] - ny*t];
+      const ObUnder = [Ob[0] - nz*t, Ob[1] - ny*t];
+      innerB = crossVertical(OfUnder, ObUnder, Of[0]);     // plumb cut, matches the flat top's own vertical edge
+      innerC = crossHorizontal(OfUnder, ObUnder, Ob[1]);   // level cut, matches the knee wall's own horizontal edge
+    } else {
+      innerB = [Of[0] - nz*t, Of[1] - ny*t];
+      innerC = [Ob[0] - nz*t, Ob[1] - ny*t];
+    }
   } else {
     const offB = miterOffset([0,-1], slopeIn, t);       // flat top's own inward normal is straight down
     const offC = miterOffset(slopeIn, [1,0], t);        // knee wall's own inward normal is +Z
@@ -118,13 +163,13 @@ export const SlopedShape = {
   },
 
   compute(params){
-    const { width, height, depth, thickness, kneeHeight, flatDepth, square90, frontGlass, vent, ventHeight, kick,
+    const { width, height, depth, thickness, kneeHeight, flatDepth, square90, insertFromTop, frontGlass, vent, ventHeight, kick,
             kickHeight, kickGlass, channelGlass, channelDepth, glassOverlap, rateWood, rateGlass } = params;
     const t = thickness;
     const innerW = Math.max(width - 2*t, 1);
     const frontInnerH = Math.max(height - 2*t, 1);
     const squareCorners = !!square90;
-    const rj = roofJoinery(depth, flatDepth, height, kneeHeight, t, squareCorners);
+    const rj = roofJoinery(depth, flatDepth, height, kneeHeight, t, squareCorners, !!insertFromTop);
 
     const parts = [];
     // sides — 5-sided profile, full depth like Cube's own reference sides —
@@ -145,23 +190,20 @@ export const SlopedShape = {
     const sideArea = polyArea(sidePts) / 1e6;
     parts.push({ name:'Side panel (sloped)', area: Math.max(sideArea, 0.01), qty:2, material:'wood', kind:'area' });
 
-    // top/back — square90 on: plain squared boxes. Off: both also get a
-    // true bisector miter on one edge, same as any other non-90° cut in
-    // this app (corner.js's angled wall panels) — still a plain w×h (the
-    // bevel barely changes the sheet size needed), just starred to flag
-    // that an angle needs checking there too, not just on the slanted piece.
-    // Fits between the side panels (innerW), same as the slanted piece and
-    // Cube's own front/back — not full width, so the side panels can be
-    // the one consistent reference member top to bottom, front to back.
+    // top/back — square90 on: plain squared boxes (the slanted piece is
+    // the one piece with a genuinely non-90° cut, at both ends). Off: both
+    // also get a true bisector miter on one edge, same as any other non-90°
+    // cut in this app (corner.js's angled wall panels) — still a plain w×h
+    // (the bevel barely changes the sheet size needed), just starred to
+    // flag that an angle needs checking there too, not just on the slanted
+    // piece. Fits between the side panels (innerW), same as the slanted
+    // piece and Cube's own front/back.
     parts.push({ name:'Top panel (flat)' + (squareCorners ? '' : ' *'), w:innerW, h:flatDepth, qty:1, material:'wood' });
-    // Knee wall's own top: in square90=on mode this must reach at least
-    // rj.innerC's height — the slanted piece's own underside corner there —
-    // not just kneeHeight-t. A plain vertical inset-by-t (kneeHeight-2t)
-    // undershoots that whenever the roof actually slopes (the underside
-    // offset is perpendicular to the slope, not vertical), leaving a real
-    // gap between the two panels. Off mode already builds this as a quad
-    // reaching the TRUE corner (rj.Ob) at the top, one inset-by-t at the
-    // bottom — so its safe/longer dimension is kneeHeight-t, not -2t.
+    // Knee wall's own top must reach rj.innerC's own height exactly — the
+    // slanted piece's level-cut corner there (see roofJoinery) — not a
+    // naive kneeHeight-t/-2t guess, which would either undershoot (a real
+    // gap) or not line up with where the slanted piece's own cut actually
+    // is.
     const kneeWallBottomY = -(height/2 - t);
     const kneeWallHeight = squareCorners
       ? rj.innerC[1] - kneeWallBottomY
@@ -217,7 +259,7 @@ export const SlopedShape = {
 
   render(group, params, result, helpers){
     const {mm, addBox, addPolygonSide, woodMat, glassMat, trackMat} = helpers;
-    const {width, height, depth, thickness, kneeHeight, flatDepth, square90, frontGlass, vent, ventHeight, kick, kickHeight,
+    const {width, height, depth, thickness, kneeHeight, flatDepth, square90, insertFromTop, frontGlass, vent, ventHeight, kick, kickHeight,
            kickGlass, channelGlass, channelDepth, glassOverlap} = params;
     const t = mm(thickness), W = mm(width), H = mm(height), D = mm(depth), KH = mm(kneeHeight), FD = mm(flatDepth);
     const innerW = W - 2*t, frontInnerH = H - 2*t;
@@ -239,16 +281,14 @@ export const SlopedShape = {
     addPolygonSide(sidePts, t, -(W/2 - t/2), woodMat, undefined, 'Side panel (left)');
     addPolygonSide(sidePts, t,  (W/2 - t/2), woodMat, undefined, 'Side panel (right)');
 
-    const rj = roofJoinery(D, FD, H, KH, t, squareCorners);
+    const rj = roofJoinery(D, FD, H, KH, t, squareCorners, !!insertFromTop);
 
     if(squareCorners){
-      // flat top — fits between the sides (innerW), simple square-cut box
+      // flat top and knee wall stay simple, unmodified boxes — they don't
+      // move at all. The slanted piece's own inner corners (rj.innerB/
+      // innerC) already land exactly on each neighbor's own fixed surface
+      // — see roofJoinery.
       addBox(innerW, t, FD, 0, H/2 - t/2, D/2 - FD/2, woodMat, undefined, undefined, undefined, 'Top panel (flat)');
-      // knee wall — bottom inset by thickness as usual, but its TOP must
-      // reach rj.innerC's own height, not a plain vertical inset-by-t
-      // (KH-t): the slanted piece's underside meets it at innerC, offset
-      // perpendicular to the slope rather than straight down, so a simple
-      // -t undershoots it and leaves a gap for any actual slope angle.
       const kneeBottomY = -(H/2 - t);
       const kneeTopY = rj.innerC[1];
       addBox(innerW, kneeTopY - kneeBottomY, t, 0, (kneeTopY + kneeBottomY)/2, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel (knee wall)');
@@ -262,9 +302,11 @@ export const SlopedShape = {
     }
 
     // slanted piece — fits between the side panels (innerW), like Cube's
-    // own front/back fitting between its sides; cut plumb-ish at the front
-    // and level-ish at the back (or true-mitered, per square90) so it meets
-    // the flat top and knee wall with no visible gap — see roofJoinery.
+    // own front/back fitting between its sides. Outer corners are Of/Ob
+    // (the agreed, true roofline); inner corners are rj.innerB/innerC,
+    // either the true-mitered points (square90 off) or exactly where the
+    // slanted piece's own inner edge crosses the flat top/knee wall's own
+    // fixed surfaces (square90 on) — see roofJoinery.
     addPolygonSide([rj.innerB, rj.Of, rj.Ob, rj.innerC], innerW, 0, woodMat, undefined, 'Slanted roof piece');
 
     // bottom — full footprint, flat, same as Cube

@@ -22,7 +22,7 @@ const inputs = {
   channelGlass: $('channelGlass'), channelDepth: $('channelDepth'),
   glassOverlap: $('glassOverlap'),
   socket: $('socket'), socketHeight: $('socketHeight'), socketInset: $('socketInset'),
-  socketSkipBack: $('socketSkipBack'), square90: $('square90'),
+  socketSkipBack: $('socketSkipBack'), square90: $('square90'), insertFromTop: $('insertFromTop'),
   rateWood: $('rateWood'), rateGlass: $('rateGlass')
 };
 
@@ -95,6 +95,7 @@ function loadFromURL(){
   if(p.has('socki')) inputs.socketInset.value = p.get('socki');
   if(p.has('sockb')) inputs.socketSkipBack.checked = p.get('sockb') === '1';
   if(p.has('sq90')) inputs.square90.checked = p.get('sq90') === '1';
+  if(p.has('ift')) inputs.insertFromTop.checked = p.get('ift') === '1';
   if(p.has('rw')) inputs.rateWood.value = p.get('rw');
   if(p.has('rg')) inputs.rateGlass.value = p.get('rg');
 }
@@ -134,6 +135,7 @@ function syncURL(){
   p.set('socki', inputs.socketInset.value);
   p.set('sockb', inputs.socketSkipBack.checked ? '1':'0');
   p.set('sq90', inputs.square90.checked ? '1':'0');
+  p.set('ift', inputs.insertFromTop.checked ? '1':'0');
   p.set('rw', inputs.rateWood.value);
   p.set('rg', inputs.rateGlass.value);
   try {
@@ -230,6 +232,35 @@ scene.add(socketGroup);
 
 function mm(v){ return v/1000; } // mm -> meters
 
+// ---------- per-part visibility ("ghost") toggle ----------
+// Cut-list rows and rendered meshes don't always share one exact name — a
+// row like "Side panel" (qty 2) covers two meshes named "Side panel (left)"
+// and "Side panel (right)", and some rows carry their own qualifier
+// ("Kick panel (soil retainer)") that the mesh doesn't repeat. Stripping a
+// trailing " *" (the needs-cut flag) and a trailing "(...)" qualifier from
+// both sides before comparing lines them back up without hardcoding every
+// row/mesh pairing by hand.
+function baseName(name){
+  return name.replace(/\s*\*\s*$/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+const ghostedParts = new Set(); // base names currently toggled translucent
+function isGhosted(name){
+  return ghostedParts.has(baseName(name));
+}
+// Fades the mesh's own material — the caller is still responsible for
+// hiding that same panel's edge-line overlay (see makeAddBox etc.): the
+// wireframe is a separate LineBasicMaterial object, opaque by default, so
+// leaving it alone would draw a fully-solid outline over an otherwise
+// see-through panel — exactly the "duplicate lines" clutter ghosting is
+// meant to get rid of, not add to.
+function applyGhost(mesh){
+  if(!isGhosted(mesh.name)) return;
+  const mat = mesh.material.clone();
+  mat.transparent = true;
+  mat.opacity = 0.2;
+  mesh.material = mat;
+}
+
 // Bound to a specific THREE.Group so the same box-drawing logic can target
 // either the shape's own group (which gets lifted to sit on the socket) or
 // the socket's group (which always stays at floor level).
@@ -238,12 +269,14 @@ function makeAddBox(targetGroup){
     const geo = new THREE.BoxGeometry(Math.max(w,0.001), Math.max(h,0.001), Math.max(d,0.001));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
+    applyGhost(mesh);
     mesh.position.set(x,y,z);
     if(rotY) mesh.rotation.y = rotY;
     if(rotX) mesh.rotation.x = rotX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
+    line.visible = !isGhosted(mesh.name);
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
     if(rotX) line.rotation.x = rotX;
@@ -279,10 +312,12 @@ function makeAddPolygon(targetGroup){
     geo.rotateX(Math.PI/2);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
+    applyGhost(mesh);
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
+    line.visible = !isGhosted(mesh.name);
     line.position.y = centerY;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -310,10 +345,12 @@ function makeAddPolygonSide(targetGroup){
     geo.rotateY(-Math.PI/2);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
+    applyGhost(mesh);
     mesh.position.x = centerX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
+    line.visible = !isGhosted(mesh.name);
     line.position.x = centerX;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -428,6 +465,7 @@ function currentParams(){
     socketInset: +inputs.socketInset.value,
     socketSkipBack: inputs.socketSkipBack.checked,
     square90: inputs.square90.checked,
+    insertFromTop: inputs.insertFromTop.checked,
     rateWood: +inputs.rateWood.value,
     rateGlass: +inputs.rateGlass.value
   };
@@ -460,6 +498,9 @@ function refresh(){
   $('socketSkipBackRow').style.opacity = params.socket ? '1' : '0.4';
   inputs.socketSkipBack.disabled = !params.socket;
 
+  $('insertFromTopRow').style.opacity = params.square90 ? '1' : '0.4';
+  inputs.insertFromTop.disabled = !params.square90;
+
   const kickActive = params.frontGlass && params.kick;
   $('kickHeightField').style.opacity = kickActive ? '1' : '0.4';
   inputs.kickHeight.disabled = !kickActive;
@@ -482,7 +523,21 @@ function refresh(){
     tr.innerHTML = `
       <td class="part"><span class="swatch ${p.material}"></span>${p.name}</td>
       <td class="dims">${dims}</td>
-      <td class="qty">×${p.qty}</td>`;
+      <td class="qty">×${p.qty}</td>
+      <td class="vis"><button class="vis-btn" type="button" title="Toggle translucent">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3">
+          <path d="M1 8 Q8 2 15 8 Q8 14 1 8 Z"/>
+          <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </button></td>`;
+    const base = baseName(p.name);
+    const visBtn = tr.querySelector('.vis-btn');
+    visBtn.classList.toggle('active', ghostedParts.has(base));
+    visBtn.addEventListener('click', () => {
+      if(ghostedParts.has(base)) ghostedParts.delete(base); else ghostedParts.add(base);
+      visBtn.classList.toggle('active', ghostedParts.has(base));
+      if(lastParams) rebuildScene(lastParams, lastResult);
+    });
     body.appendChild(tr);
   }
 
@@ -553,6 +608,7 @@ socket_height: ${params.socketHeight}
 socket_inset: ${params.socketInset}
 socket_skip_back: ${params.socketSkipBack}
 square_90: ${params.square90}
+insert_from_top: ${params.insertFromTop}
 rate_wood: ${params.rateWood}
 rate_glass: ${params.rateGlass}
 ref: ${hash}
@@ -623,6 +679,17 @@ $('exportObjBtn').addEventListener('click', () => {
   for(const src of [group, socketGroup]) exportRoot.add(src.clone(true));
   exportRoot.scale.setScalar(1000); // meters -> millimeters
   exportRoot.updateMatrixWorld(true);
+
+  // The ghost-visibility toggle is a live-inspection aid only, not a real
+  // design property — a ghosted mesh's material is a faded clone of the
+  // canonical one, and its edge-line overlay is hidden. Reset both back to
+  // the real, solid, canonical material/full visibility for the export so
+  // toggling something transparent for debugging never leaks into the file.
+  const canonicalByName = { Wood: woodMat, Glass: glassMat, Hardware: trackMat, NeedsAngleCut: flagMat };
+  exportRoot.traverse(obj => {
+    if(obj.isMesh && canonicalByName[obj.material?.name]) obj.material = canonicalByName[obj.material.name];
+    obj.visible = true;
+  });
 
   // Collect the distinct materials actually in use (by name) and write a
   // matching .mtl — plain diffuse color plus opacity, nothing fancy, just
@@ -700,6 +767,7 @@ $('importFile').addEventListener('change', (e) => {
     if(data.socket_inset) inputs.socketInset.value = data.socket_inset;
     if(data.socket_skip_back) inputs.socketSkipBack.checked = data.socket_skip_back === 'true';
     if(data.square_90) inputs.square90.checked = data.square_90 === 'true';
+    if(data.insert_from_top) inputs.insertFromTop.checked = data.insert_from_top === 'true';
     if(data.rate_wood) inputs.rateWood.value = data.rate_wood;
     if(data.rate_glass) inputs.rateGlass.value = data.rate_glass;
     refresh();
