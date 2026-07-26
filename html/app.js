@@ -243,6 +243,7 @@ function makeAddBox(targetGroup){
     if(rotX) mesh.rotation.x = rotX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
+    line.name = (name || 'Panel') + ' (edges)';
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
     if(rotX) line.rotation.x = rotX;
@@ -281,6 +282,7 @@ function makeAddPolygon(targetGroup){
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
+    line.name = (name || 'Panel') + ' (edges)';
     line.position.y = centerY;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -311,6 +313,7 @@ function makeAddPolygonSide(targetGroup){
     mesh.position.x = centerX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
+    line.name = (name || 'Panel') + ' (edges)';
     line.position.x = centerX;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -610,22 +613,14 @@ $('exportBtn').addEventListener('click', () => {
 // document unit is mm, and a 0.1-unit panel importing as 0.1mm instead of
 // 100mm would be a very confusing first impression.
 //
-// The wireframe edge overlays (LineSegments) are visual-only — real panel
-// edges are already implicit in the mesh faces — so they're stripped from
-// a cloned copy of the scene before export rather than touching the live
-// one.
+// The wireframe edge overlays (LineSegments) are kept in the export, not
+// just the mesh faces — OBJExporter writes them as real `l` (line) entries
+// per panel (named "<panel> (edges)"), which is what actually makes corners
+// and seams legible once you're looking at flat-shaded faces in a CAD
+// viewport instead of the web app's own lit, angled view.
 $('exportObjBtn').addEventListener('click', () => {
   const exportRoot = new THREE.Group();
-  for(const src of [group, socketGroup]){
-    const clone = src.clone(true);
-    // Collect first, then remove — traverse() snapshots each group's
-    // children length upfront, so removing a child mid-traversal shifts
-    // later indices and crashes on the next lookup.
-    const edgeLines = [];
-    clone.traverse(obj => { if(obj.isLineSegments) edgeLines.push(obj); });
-    edgeLines.forEach(obj => obj.removeFromParent());
-    exportRoot.add(clone);
-  }
+  for(const src of [group, socketGroup]) exportRoot.add(src.clone(true));
   exportRoot.scale.setScalar(1000); // meters -> millimeters
   exportRoot.updateMatrixWorld(true);
 

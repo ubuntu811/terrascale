@@ -127,20 +127,18 @@ export const SlopedShape = {
     const rj = roofJoinery(depth, flatDepth, height, kneeHeight, t, squareCorners);
 
     const parts = [];
-    // sides — 6-sided profile, full depth like Cube's own reference sides —
-    // reported as area, not a simple w×h. Under the flat top piece (full
-    // width, capping over), the edge stays at the same inset-by-t height as
-    // the front wall — a flat run, not a ramp. Only right at the transition
-    // does it step straight up to the TRUE (un-inset) roofline and start the
-    // diagonal: the slanted piece is narrower than full width (fits between
-    // the sides), so nothing else reaches the true outer edge along the
-    // slope — the side panel itself is the only thing there to provide that
-    // visible surface, so it has to reach it, not stop short.
+    // sides — 5-sided profile, full depth like Cube's own reference sides —
+    // reported as area, not a simple w×h. Both top pieces (flat cap and
+    // slanted) are narrower than full width, fitting BETWEEN the sides
+    // (like Cube's own front/back fitting between its sides) rather than
+    // capping over them — so the side panel is the one consistent, full-
+    // extent reference member the whole way from front to back, reaching
+    // the TRUE (un-inset) roofline throughout. One clean bend at the
+    // transition (front flat run meeting the slope), not a step.
     const sidePts = [
       [ depth/2, -(height/2 - t) ],
-      [ depth/2,   height/2 - t ],
-      [ depth/2 - flatDepth, height/2 - t ],  // end of the flat run, still inset
-      [ depth/2 - flatDepth, height/2 ],      // step up to the true roofline, start of the slope
+      [ depth/2,   height/2 ],
+      [ depth/2 - flatDepth, height/2 ],
       [-depth/2, -(height/2 - kneeHeight) ],
       [-depth/2, -(height/2 - t) ]
     ];
@@ -152,8 +150,23 @@ export const SlopedShape = {
     // this app (corner.js's angled wall panels) — still a plain w×h (the
     // bevel barely changes the sheet size needed), just starred to flag
     // that an angle needs checking there too, not just on the slanted piece.
-    parts.push({ name:'Top panel (flat)' + (squareCorners ? '' : ' *'), w:width, h:flatDepth, qty:1, material:'wood' });
-    parts.push({ name:'Back panel (knee wall)' + (squareCorners ? '' : ' *'), w:innerW, h:Math.max(kneeHeight-2*t,1), qty:1, material:'wood' });
+    // Fits between the side panels (innerW), same as the slanted piece and
+    // Cube's own front/back — not full width, so the side panels can be
+    // the one consistent reference member top to bottom, front to back.
+    parts.push({ name:'Top panel (flat)' + (squareCorners ? '' : ' *'), w:innerW, h:flatDepth, qty:1, material:'wood' });
+    // Knee wall's own top: in square90=on mode this must reach at least
+    // rj.innerC's height — the slanted piece's own underside corner there —
+    // not just kneeHeight-t. A plain vertical inset-by-t (kneeHeight-2t)
+    // undershoots that whenever the roof actually slopes (the underside
+    // offset is perpendicular to the slope, not vertical), leaving a real
+    // gap between the two panels. Off mode already builds this as a quad
+    // reaching the TRUE corner (rj.Ob) at the top, one inset-by-t at the
+    // bottom — so its safe/longer dimension is kneeHeight-t, not -2t.
+    const kneeWallBottomY = -(height/2 - t);
+    const kneeWallHeight = squareCorners
+      ? rj.innerC[1] - kneeWallBottomY
+      : rj.Ob[1] - kneeWallBottomY;
+    parts.push({ name:'Back panel (knee wall)' + (squareCorners ? '' : ' *'), w:innerW, h:Math.max(kneeWallHeight,1), qty:1, material:'wood' });
     // slanted piece — fits between the side panels (innerW), same as
     // Cube's own front/back fitting between its sides; only ever its own
     // top and bottom edges are angled.
@@ -211,15 +224,16 @@ export const SlopedShape = {
     const innerW_mm = width - 2*thickness, frontInnerH_mm = height - 2*thickness;
     const squareCorners = !!square90;
 
-    // sides — 6-sided cross-section in the Y-Z plane, extruded along X, full
-    // depth like Cube's own reference sides — see compute()'s comment for
-    // why the flat run stays inset and only steps up at the transition
+    // sides — 5-sided cross-section in the Y-Z plane, extruded along X, full
+    // depth like Cube's own reference sides. Both top pieces fit between
+    // the sides (innerW) rather than capping over them, so the side panel
+    // reaches the TRUE roofline the whole way front to back — one clean
+    // bend at the transition, not a step — see compute()'s comment.
     const sidePts = [
       [ D/2, -H/2 + t ],          // bottom-front
-      [ D/2,  H/2 - t ],          // top-front — inset, capped by the full-width flat top piece
-      [ D/2 - FD, H/2 - t ],      // end of the flat run, still inset
-      [ D/2 - FD, H/2 ],          // step up to the TRUE roofline, start of the slope
-      [-D/2, -H/2 + KH ],         // top-back — TRUE corner, same reason
+      [ D/2,  H/2 ],              // top-front — TRUE height now
+      [ D/2 - FD, H/2 ],          // transition — TRUE roofline
+      [-D/2, -H/2 + KH ],         // top-back — TRUE corner
       [-D/2, -H/2 + t ]           // bottom-back
     ];
     addPolygonSide(sidePts, t, -(W/2 - t/2), woodMat, undefined, 'Side panel (left)');
@@ -228,17 +242,21 @@ export const SlopedShape = {
     const rj = roofJoinery(D, FD, H, KH, t, squareCorners);
 
     if(squareCorners){
-      // flat top — same convention as Cube's own top: sits right on the
-      // (inset-by-t) walls' top edge, extending up by t to the true outer
-      // surface, full width, simple square-cut box.
-      addBox(W, t, FD, 0, H/2 - t/2, D/2 - FD/2, woodMat, undefined, undefined, undefined, 'Top panel (flat)');
-      // knee wall — inset top and bottom by thickness, simple square-cut box
-      addBox(innerW, KH - 2*t, t, 0, KH/2 - H/2, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel (knee wall)');
+      // flat top — fits between the sides (innerW), simple square-cut box
+      addBox(innerW, t, FD, 0, H/2 - t/2, D/2 - FD/2, woodMat, undefined, undefined, undefined, 'Top panel (flat)');
+      // knee wall — bottom inset by thickness as usual, but its TOP must
+      // reach rj.innerC's own height, not a plain vertical inset-by-t
+      // (KH-t): the slanted piece's underside meets it at innerC, offset
+      // perpendicular to the slope rather than straight down, so a simple
+      // -t undershoots it and leaves a gap for any actual slope angle.
+      const kneeBottomY = -(H/2 - t);
+      const kneeTopY = rj.innerC[1];
+      addBox(innerW, kneeTopY - kneeBottomY, t, 0, (kneeTopY + kneeBottomY)/2, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel (knee wall)');
     } else {
       // both get a true bisector miter instead, flush against the slanted
       // piece with no overlap — see roofJoinery
       const flatPts = [[D/2, H/2-t], [D/2, H/2], rj.Of, rj.innerB];
-      addPolygonSide(flatPts, W, 0, woodMat, undefined, 'Top panel (flat)');
+      addPolygonSide(flatPts, innerW, 0, woodMat, undefined, 'Top panel (flat)');
       const kneePts = [[-D/2, -(H/2-t)], rj.Ob, rj.innerC, [-D/2+t, -(H/2-t)]];
       addPolygonSide(kneePts, innerW, 0, woodMat, undefined, 'Back panel (knee wall)');
     }
