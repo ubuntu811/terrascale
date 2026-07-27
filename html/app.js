@@ -247,6 +247,15 @@ const ghostedParts = new Set(); // base names currently toggled translucent
 function isGhosted(name){
   return ghostedParts.has(baseName(name));
 }
+// Set by the cut-list's "i" (isolate) button — at most one base name at a
+// time. When set, every OTHER part is hidden outright (not faded like
+// ghosting, which is meant to see through a part while its neighbors stay
+// for context; isolating is meant to look at ONE part with nothing else
+// competing for attention).
+let isolatedPart = null;
+function isIsolatedOut(name){
+  return isolatedPart !== null && baseName(name) !== isolatedPart;
+}
 // Fades the mesh's own material — the caller is still responsible for
 // hiding that same panel's edge-line overlay (see makeAddBox etc.): the
 // wireframe is a separate LineBasicMaterial object, opaque by default, so
@@ -270,13 +279,14 @@ function makeAddBox(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
+    mesh.visible = !isIsolatedOut(mesh.name);
     mesh.position.set(x,y,z);
     if(rotY) mesh.rotation.y = rotY;
     if(rotX) mesh.rotation.x = rotX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
     if(rotX) line.rotation.x = rotX;
@@ -313,11 +323,12 @@ function makeAddPolygon(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
+    mesh.visible = !isIsolatedOut(mesh.name);
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
     line.position.y = centerY;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -346,11 +357,12 @@ function makeAddPolygonSide(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
+    mesh.visible = !isIsolatedOut(mesh.name);
     mesh.position.x = centerX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
     line.position.x = centerX;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -380,14 +392,38 @@ function rebuildScene(params, result){
 
   // frame camera roughly to size — but not if the user has already grabbed
   // the view themselves; clipping planes and zoom limits still need to
-  // track scale either way
+  // track scale either way. When a single part is isolated, frame ON that
+  // part's own bounding box instead of the whole model — same isometric
+  // ratios (1.1 / 0.85 / 1.35), just centered and scaled to the one piece,
+  // so a small part isn't left tiny in the middle of a wide-shot view.
   const totalH = H + socketLift;
   const maxDim = Math.max(W,totalH,D);
-  if(!viewLocked){
-    controls.target.set(0, totalH/2, 0);
-    camera.position.set(maxDim*1.1, maxDim*0.85, maxDim*1.35);
+  let frameCenter = new THREE.Vector3(0, totalH/2, 0);
+  let frameDim = maxDim;
+  if(isolatedPart){
+    group.updateMatrixWorld(true);
+    socketGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    let found = false;
+    for(const g of [group, socketGroup]){
+      g.traverse(obj => {
+        if(obj.isMesh && baseName(obj.name) === isolatedPart){
+          box.expandByObject(obj);
+          found = true;
+        }
+      });
+    }
+    if(found){
+      frameCenter = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      frameDim = Math.max(size.x, size.y, size.z, 0.01);
+    }
   }
-  camera.near = maxDim/100; camera.far = maxDim*50;
+  if(!viewLocked){
+    controls.target.copy(frameCenter);
+    camera.position.set(frameCenter.x + frameDim*1.1, frameCenter.y + frameDim*0.85, frameCenter.z + frameDim*1.35);
+  }
+  camera.near = frameDim/100; camera.far = frameDim*50;
   camera.updateProjectionMatrix();
   // Without these, a single large scroll delta (common on trackpads, which
   // report one gesture as a big accumulated deltaY rather than one "notch")
@@ -395,8 +431,8 @@ function rebuildScene(params, result){
   // effectively inside the geometry, near-clipped to a blank/black view with
   // no gradual way back out. Clamping to a sane range relative to the
   // object's own size keeps zoom recoverable either direction.
-  controls.minDistance = maxDim*0.35;
-  controls.maxDistance = maxDim*6;
+  controls.minDistance = frameDim*0.35;
+  controls.maxDistance = frameDim*6;
 }
 
 // Re-frames the camera to the current shape, as if freshly loaded — the way
@@ -515,6 +551,7 @@ function refresh(){
   // cut list table
   const body = $('cutlistBody');
   body.innerHTML = '';
+  const isoButtons = []; // {btn, base} — only one can be .active at a time
   for(const p of result.parts){
     const tr = document.createElement('tr');
     const dims = p.kind === 'length' ? `${Math.round(p.w)} mm run`
@@ -529,6 +566,13 @@ function refresh(){
           <path d="M1 8 Q8 2 15 8 Q8 14 1 8 Z"/>
           <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>
         </svg>
+      </button></td>
+      <td class="iso"><button class="iso-btn" type="button" title="Isolate this piece, framed on its own">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.3"/>
+          <line x1="8" y1="7" x2="8" y2="11.3"/>
+          <circle cx="8" cy="4.8" r="0.9" fill="currentColor" stroke="none"/>
+        </svg>
       </button></td>`;
     const base = baseName(p.name);
     const visBtn = tr.querySelector('.vis-btn');
@@ -536,6 +580,15 @@ function refresh(){
     visBtn.addEventListener('click', () => {
       if(ghostedParts.has(base)) ghostedParts.delete(base); else ghostedParts.add(base);
       visBtn.classList.toggle('active', ghostedParts.has(base));
+      if(lastParams) rebuildScene(lastParams, lastResult);
+    });
+    const isoBtn = tr.querySelector('.iso-btn');
+    isoBtn.classList.toggle('active', isolatedPart === base);
+    isoButtons.push({ btn: isoBtn, base });
+    isoBtn.addEventListener('click', () => {
+      isolatedPart = (isolatedPart === base) ? null : base;
+      for(const entry of isoButtons) entry.btn.classList.toggle('active', entry.base === isolatedPart);
+      viewLocked = false; // isolating is a deliberate "look at just this" action, always re-frame
       if(lastParams) rebuildScene(lastParams, lastResult);
     });
     body.appendChild(tr);

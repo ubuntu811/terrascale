@@ -279,14 +279,15 @@
   table.cutlist td.dims{ white-space:nowrap; }
   table.cutlist td.qty{ text-align:right; color:var(--text-faint); }
   table.cutlist th.vis-col{ width:22px; }
-  table.cutlist td.vis{ text-align:right; padding-left:6px; }
-  .vis-btn{
+  table.cutlist td.vis, table.cutlist td.iso{ text-align:right; padding-left:6px; }
+  .vis-btn, .iso-btn{
     background:none; border:none; cursor:pointer; padding:2px 4px;
     display:inline-flex; align-items:center; color:var(--text-faint);
     transition:color .15s;
   }
-  .vis-btn:hover{ color:var(--text-muted); }
+  .vis-btn:hover, .iso-btn:hover{ color:var(--text-muted); }
   .vis-btn.active{ color:var(--glass); }
+  .iso-btn.active{ color:var(--wood); }
   .swatch{ display:inline-block; width:7px; height:7px; border-radius:1px; margin-right:7px; }
   .swatch.wood{ background:var(--wood); }
   .swatch.glass{ background:var(--glass); }
