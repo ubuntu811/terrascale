@@ -454,6 +454,28 @@ function convexHull(pts){
   return hull;
 }
 
+// Actual transformed-vertex bounding box, NOT THREE's Box3.setFromObject —
+// that method transforms the geometry's own LOCAL (axis-aligned) bounding
+// box's 8 corners by the object's world matrix, which only stays tight if
+// the geometry is already axis-aligned in its own local frame. For a panel
+// whose true shape is diagonal within that local frame (which is exactly
+// the case flattenMesh exists to correct), that loose local box gets
+// rotated and re-enclosed into something considerably BIGGER than the
+// actual rotated shape — the piece ends up "floating" above the grid with
+// an inflated size, since the position/size math below trusted a box that
+// was never tight to begin with. Iterating real vertices avoids that.
+function transformedBounds(geo, q){
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const min = new THREE.Vector3(Infinity,Infinity,Infinity);
+  const max = new THREE.Vector3(-Infinity,-Infinity,-Infinity);
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos, i).applyQuaternion(q);
+    min.min(v); max.max(v);
+  }
+  return { min, max };
+}
+
 function flattenMesh(mesh){
   const geo = mesh.geometry;
   const q1 = new THREE.Quaternion().setFromUnitVectors(dominantNormal(geo), new THREE.Vector3(0,1,0));
@@ -500,13 +522,13 @@ function flattenMesh(mesh){
 
   const holder = new THREE.Group();
   holder.add(clone, line);
-  holder.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(holder);
-  holder.position.sub(box.min); // corner at the origin, resting on the grid
+
+  const bounds = transformedBounds(geo, q);
+  holder.position.sub(bounds.min); // corner at the origin, resting on the grid
   holder.updateMatrixWorld(true);
 
-  const finalSize = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
-  return { group: holder, width: finalSize.x, depth: finalSize.z };
+  const size = new THREE.Vector3().subVectors(bounds.max, bounds.min);
+  return { group: holder, width: size.x, depth: size.z };
 }
 
 // Two simple architectural-style dimension lines (a run with a small
