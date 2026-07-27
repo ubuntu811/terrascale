@@ -138,21 +138,30 @@ function perpConstruction(outerB, outerC, t){
 // Side panel's own cross-section (Y-Z plane, any consistent unit): full
 // height at the front edge, flat across to the slope's start, down to knee
 // height at the back edge. In insertFromTop / miter modes the slant's own
-// outer corners ARE Of/Ob, so this is a plain 5-point bend. In the default
-// !insertFromTop mode the slant starts at the boxes' own corners instead
-// (rj.outerB/outerC, inset from Of/Ob by t) — the side panel has to trace
-// that same small step at each end, or its own surface would either gap
-// past the true corner or run through solid air past the inset one.
+// outer corners ARE Of/Ob, and the flat top/knee wall fit BETWEEN the
+// sides (innerW), so this is a plain 5-point bend reaching Of/Ob directly.
+// In the default !insertFromTop mode the flat top and knee wall instead
+// span the FULL width (see render()), capping over the side panels the
+// same way Cube's own top/bottom already do — so the side panel never
+// needs to reach Of/Ob itself, or trace the little step between them and
+// rj.outerB/outerC: the now full-width flat top/knee wall cover that
+// whole strip (their own material spans clean past the side panel's own
+// thickness), leaving the side panel free to stay a plain 5-point bend
+// too, just bent at rj.outerB/outerC's height instead of Of/Ob's — no
+// step, no "weird corner" where the two would otherwise have to share a
+// tiny stub of silhouette. The back edge drops straight down from
+// rj.outerC (constant Z) rather than angling back to the TRUE back wall
+// (-D/2): the knee wall's own full-width box already covers that last
+// t-deep strip on its own, and a diagonal from outerC to -D/2 would cut
+// straight through it — a real collision, not just a cosmetic overlap.
 function sidePanelPts(D, FD, H, KH, t, rj, squareCorners, insertFromTop){
   const stepped = squareCorners && !insertFromTop;
   return stepped ? [
     [ D/2, -H/2 + t ],
-    [ D/2,  H/2 ],
-    rj.Of,
+    [ D/2,  rj.outerB[1] ],
     rj.outerB,
     rj.outerC,
-    rj.Ob,
-    [-D/2, -H/2 + t ]
+    [ rj.outerC[0], -H/2 + t ]
   ] : [
     [ D/2, -H/2 + t ],
     [ D/2,  H/2 ],
@@ -240,30 +249,37 @@ export const SlopedShape = {
     const squareCorners = !!square90;
     const rj = roofJoinery(depth, flatDepth, height, kneeHeight, t, squareCorners, !!insertFromTop);
 
+    // In the default mode, the flat top and knee wall span the FULL width
+    // (capping over the sides, like Cube's own top/bottom) instead of
+    // fitting between them — see render()'s own comment for why.
+    const roofCapsFullWidth = squareCorners && !insertFromTop;
+
     const parts = [];
     // sides — full depth like Cube's own reference sides, reported as area
-    // not a simple w×h. Both top pieces (flat cap and slanted) are narrower
-    // than full width, fitting BETWEEN the sides (like Cube's own
-    // front/back fitting between its sides) rather than capping over
-    // them — so the side panel is the one consistent, full-extent
-    // reference member the whole way from front to back. A plain 5-point
-    // bend in insertFromTop/miter modes (reaching the TRUE Of/Ob roofline
-    // throughout); a 7-point profile with a small step at each end in the
-    // default mode, matching where the slant's own corner actually starts
-    // — see sidePanelPts().
+    // not a simple w×h. In insertFromTop/miter modes the top pieces are
+    // narrower than full width, fitting BETWEEN the sides (like Cube's own
+    // front/back fitting between its sides), so this is a plain 5-point
+    // bend reaching the TRUE Of/Ob roofline throughout. In the default
+    // mode the flat top and knee wall cap over the sides instead, so the
+    // side panel is a plain 5-point bend of its own, just bent at
+    // rj.outerB/outerC's height — see sidePanelPts().
     const sidePts = sidePanelPts(depth, flatDepth, height, kneeHeight, t, rj, squareCorners, !!insertFromTop);
     const sideArea = polyArea(sidePts) / 1e6;
     parts.push({ name:'Side panel (sloped)', area: Math.max(sideArea, 0.01), qty:2, material:'wood', kind:'area' });
 
     // top/back — square90 on: plain squared boxes (the slanted piece is
-    // the one piece with a genuinely non-90° cut, at both ends). Off: both
-    // also get a true bisector miter on one edge, same as any other non-90°
-    // cut in this app (corner.js's angled wall panels) — still a plain w×h
-    // (the bevel barely changes the sheet size needed), just starred to
-    // flag that an angle needs checking there too, not just on the slanted
-    // piece. Fits between the side panels (innerW), same as the slanted
-    // piece and Cube's own front/back.
-    parts.push({ name:'Top panel (flat)' + (squareCorners ? '' : ' *'), w:innerW, h:flatDepth, qty:1, material:'wood' });
+    // the one piece with a genuinely non-90° cut, at both ends), spanning
+    // the FULL width in the default mode (capping over the side panels
+    // rather than fitting between them, so the side panel never has to
+    // trace the small step where the flat top/knee wall meet the slant's
+    // own inset corner). Off: both also get a true bisector miter on one
+    // edge, same as any other non-90° cut in this app (corner.js's angled
+    // wall panels) — still a plain w×h (the bevel barely changes the
+    // sheet size needed), just starred to flag that an angle needs
+    // checking there too, not just on the slanted piece; unaffected by
+    // roofCapsFullWidth, since insertFromTop/miter modes keep fitting
+    // between the sides like Cube's own front/back.
+    parts.push({ name:'Top panel (flat)' + (squareCorners ? '' : ' *'), w: roofCapsFullWidth ? width : innerW, h:flatDepth, qty:1, material:'wood' });
     // Knee wall's own top always reaches rj.Ob exactly — the shape's true,
     // full-nominal-kneeHeight corner. In insertFromTop mode that's also
     // exactly where the slant's own level cut lands (crossHorizontal fixes
@@ -273,7 +289,7 @@ export const SlopedShape = {
     // undershoot (a real gap) or not line up with the true corner.
     const kneeWallBottomY = -(height/2 - t);
     const kneeWallHeight = rj.Ob[1] - kneeWallBottomY;
-    parts.push({ name:'Back panel (knee wall)' + (squareCorners ? '' : ' *'), w:innerW, h:Math.max(kneeWallHeight,1), qty:1, material:'wood' });
+    parts.push({ name:'Back panel (knee wall)' + (squareCorners ? '' : ' *'), w: roofCapsFullWidth ? width : innerW, h:Math.max(kneeWallHeight,1), qty:1, material:'wood' });
     // slanted piece — fits between the side panels (innerW), same as
     // Cube's own front/back fitting between its sides; only ever its own
     // top and bottom edges are angled.
@@ -332,14 +348,24 @@ export const SlopedShape = {
     const squareCorners = !!square90;
 
     const rj = roofJoinery(D, FD, H, KH, t, squareCorners, !!insertFromTop);
+    // In the default mode, the flat top and knee wall span the FULL width
+    // instead of fitting between the sides — capping over them the same
+    // way Cube's own top/bottom already do. That's what lets the side
+    // panel stay a plain, un-stepped bend (see sidePanelPts() and
+    // compute()'s matching comment): the flat top/knee wall's own material
+    // now covers the whole strip where the small step between Of/Ob and
+    // rj.outerB/outerC would otherwise have to live on the side panel's
+    // own silhouette. insertFromTop/miter modes are unaffected — their
+    // slant's own corners already sit exactly at Of/Ob, so there's no step
+    // to absorb in the first place.
+    const roofCapsFullWidth = squareCorners && !insertFromTop;
 
     // sides — cross-section in the Y-Z plane, extruded along X, full depth
-    // like Cube's own reference sides. Both top pieces fit between the
-    // sides (innerW) rather than capping over them, so the side panel is
-    // the one consistent, full-extent reference member front to back. A
-    // plain 5-point bend reaching the TRUE Of/Ob roofline in
-    // insertFromTop/miter modes; a 7-point profile with a small step at
-    // each end in the default mode — see sidePanelPts().
+    // like Cube's own reference sides. A plain 5-point bend either way:
+    // reaching the TRUE Of/Ob roofline in insertFromTop/miter modes (where
+    // the flat top/knee wall fit between the sides), or bent at
+    // rj.outerB/outerC's height in the default mode (where they cap over
+    // the sides instead) — see sidePanelPts().
     const sidePts = sidePanelPts(D, FD, H, KH, t, rj, squareCorners, !!insertFromTop);
     addPolygonSide(sidePts, t, -(W/2 - t/2), woodMat, undefined, 'Side panel (left)');
     addPolygonSide(sidePts, t,  (W/2 - t/2), woodMat, undefined, 'Side panel (right)');
@@ -348,11 +374,12 @@ export const SlopedShape = {
       // flat top and knee wall stay simple, unmodified boxes — they don't
       // move at all, in EITHER insertFromTop or the default mode: the
       // slant is what conforms to them, never the other way round — see
-      // roofJoinery.
-      addBox(innerW, t, FD, 0, H/2 - t/2, D/2 - FD/2, woodMat, undefined, undefined, undefined, 'Top panel (flat)');
+      // roofJoinery. Only their WIDTH changes between the two.
+      const roofW = roofCapsFullWidth ? W : innerW;
+      addBox(roofW, t, FD, 0, H/2 - t/2, D/2 - FD/2, woodMat, undefined, undefined, undefined, 'Top panel (flat)');
       const kneeBottomY = -(H/2 - t);
       const kneeTopY = rj.Ob[1];
-      addBox(innerW, kneeTopY - kneeBottomY, t, 0, (kneeTopY + kneeBottomY)/2, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel (knee wall)');
+      addBox(roofW, kneeTopY - kneeBottomY, t, 0, (kneeTopY + kneeBottomY)/2, -(D/2 - t/2), woodMat, undefined, undefined, undefined, 'Back panel (knee wall)');
     } else {
       // both get a true bisector miter instead, flush against the slanted
       // piece with no overlap — see roofJoinery. That miter is a genuine
