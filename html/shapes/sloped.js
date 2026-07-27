@@ -41,13 +41,15 @@
 
 import { frontLayout } from './cube.js';
 
-function polyArea(pts){
-  let a = 0;
-  for(let i=0;i<pts.length;i++){
-    const [x1,y1] = pts[i], [x2,y2] = pts[(i+1)%pts.length];
-    a += x1*y2 - x2*y1;
-  }
-  return Math.abs(a)/2;
+// Bounding w×h of a non-rectangular profile — what actually gets ordered
+// and cut from, not the polygon's own net area. Whoever's cutting a
+// non-90° panel starts from a plain rectangular blank same as any other
+// board; no vendor charges for the trimmed-away corner as if it were
+// free, so the cut list (and the cost it drives) should reflect the
+// blank's real size, not the shape's own area.
+function bboxDims(pts){
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 function norm(v){ const l = Math.hypot(v[0], v[1]) || 1; return [v[0]/l, v[1]/l]; }
@@ -255,17 +257,19 @@ export const SlopedShape = {
     const roofCapsFullWidth = squareCorners && !insertFromTop;
 
     const parts = [];
-    // sides — full depth like Cube's own reference sides, reported as area
-    // not a simple w×h. In insertFromTop/miter modes the top pieces are
-    // narrower than full width, fitting BETWEEN the sides (like Cube's own
-    // front/back fitting between its sides), so this is a plain 5-point
-    // bend reaching the TRUE Of/Ob roofline throughout. In the default
-    // mode the flat top and knee wall cap over the sides instead, so the
-    // side panel is a plain 5-point bend of its own, just bent at
-    // rj.outerB/outerC's height — see sidePanelPts().
+    // sides — full depth like Cube's own reference sides. In
+    // insertFromTop/miter modes the top pieces are narrower than full
+    // width, fitting BETWEEN the sides (like Cube's own front/back fitting
+    // between its sides), so this is a plain 5-point bend reaching the
+    // TRUE Of/Ob roofline throughout. In the default mode the flat top and
+    // knee wall cap over the sides instead, so the side panel is a plain
+    // 5-point bend of its own, just bent at rj.outerB/outerC's height —
+    // see sidePanelPts(). Reported as its own bounding w×h (see
+    // bboxDims()), not the pentagon's net area — that's the blank it's
+    // actually cut from.
     const sidePts = sidePanelPts(depth, flatDepth, height, kneeHeight, t, rj, squareCorners, !!insertFromTop);
-    const sideArea = polyArea(sidePts) / 1e6;
-    parts.push({ name:'Side panel (sloped)', area: Math.max(sideArea, 0.01), qty:2, material:'wood', kind:'area' });
+    const sideDims = bboxDims(sidePts);
+    parts.push({ name:'Side panel (sloped)', w: sideDims.w, h: sideDims.h, qty:2, material:'wood' });
 
     // top/back — square90 on: plain squared boxes (the slanted piece is
     // the one piece with a genuinely non-90° cut, at both ends), spanning

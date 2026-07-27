@@ -39,13 +39,13 @@ function footprintPoints(width, depth, cx, cz){
   ];
 }
 
-function polyArea(pts){
-  let a = 0;
-  for(let i=0;i<pts.length;i++){
-    const [x1,y1] = pts[i], [x2,y2] = pts[(i+1)%pts.length];
-    a += x1*y2 - x2*y1;
-  }
-  return Math.abs(a)/2;
+// Bounding w×h of a non-rectangular profile — what actually gets ordered
+// and cut from, not the polygon's own net area. No vendor charges for the
+// trimmed-away corner as if it were free, so the cut list (and the cost
+// it drives) should reflect the blank's real size, not the shape's area.
+function bboxDims(pts){
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 // Sliding glass, not structural wood — thin, like cube's front glass (4mm),
@@ -136,14 +136,18 @@ export const CornerShape = {
       parts.push({ name, w:Math.max(diag.outerLen, diag.innerLen, 1), h:innerH, qty:1, material:'wood' });
     }
 
-    // Top/bottom are pentagon-shaped — reported as area, not w×h (like the
-    // channel track's run-length, this is a "not a simple rectangle" part).
-    // They're the full-footprint reference members, capping over the walls
-    // (which now reach the true footprint exactly, mitered, so top/bottom
-    // sits flush all the way round with no unsupported overhang).
-    const panelArea = Math.max(polyArea(footprintMM) / 1e6, 0.01);
-    parts.push({ name:'Top panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
-    parts.push({ name:'Bottom panel (pentagon)', area:panelArea, qty:1, material:'wood', kind:'area' });
+    // Top/bottom are pentagon-shaped — reported as their own bounding w×h
+    // (the corner-cut pentagon's own extremes never exceed the original
+    // width×depth rectangle, since the cut only removes an interior
+    // corner, not a full edge), not the pentagon's own net area: that's
+    // the actual blank whoever's cutting this starts from, same as any
+    // other non-90° panel in this app. They're the full-footprint
+    // reference members, capping over the walls (which now reach the true
+    // footprint exactly, mitered, so top/bottom sits flush all the way
+    // round with no unsupported overhang).
+    const panelDims = bboxDims(footprintMM);
+    parts.push({ name:'Top panel (pentagon)', w:panelDims.w, h:panelDims.h, qty:1, material:'wood' });
+    parts.push({ name:'Bottom panel (pentagon)', w:panelDims.w, h:panelDims.h, qty:1, material:'wood' });
 
     let woodArea = 0, glassArea = 0;
     for(const p of parts){
