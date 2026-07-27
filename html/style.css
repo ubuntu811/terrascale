@@ -246,6 +246,7 @@
   }
   .dim-label.visible{ display:block; }
   .dim-label.angle-label{ color:#E8C468; }
+  .dim-label.bevel-label{ color:#7EC8E3; }
   button.btn.reset-view{
     position:absolute; bottom:14px; right:18px;
     font-size:11px; padding:6px 12px;

@@ -604,7 +604,48 @@ function flattenMesh(mesh){
     const midAngle = a1 + delta/2;
     const labelR = radius * 1.8;
     const lp = rotate2(p.x + Math.cos(midAngle)*labelR, p.y + Math.sin(midAngle)*labelR);
-    angles.push({ x: lp.x, z: lp.y, deg });
+    angles.push({ x: lp.x, z: lp.y, text: `${deg.toFixed(1)}°`, cls: 'angle-label' });
+  }
+
+  // The width/depth rulers only cover the bounding box — real for a plain
+  // rectangle, but on a shape like this one (a trapezoid, a mitered corner)
+  // the actual cut edges running diagonally through that box have their own
+  // length, not derivable from width/depth without doing the trig yourself.
+  // Skip edges that ARE axis-aligned; those already read straight off the
+  // width/depth rulers and don't need a second ruler laid right on top. That
+  // axis-alignment test has to run in the SAME (post-q2) frame the width/
+  // depth rulers themselves use, not the raw q1-space hull — a panel that's
+  // already installed at a diagonal in the room (e.g. a mitered corner
+  // socket run) can have edges that are perfectly axis-aligned in the final,
+  // longest-edge-aligned frame while looking diagonal in q1-space alone,
+  // which would otherwise flag its own long edges as spurious "diagonal"
+  // duplicates of the width/depth numbers.
+  const hullQ = hull.map(p => rotate2(p.x, p.y));
+  const edgeLengths = [];
+  const edgeRulerPts2D = [];
+  const hullCx = hullQ.reduce((s,p) => s+p.x, 0) / hullQ.length;
+  const hullCy = hullQ.reduce((s,p) => s+p.y, 0) / hullQ.length;
+  for(let i=0;i<hullQ.length;i++){
+    const a = hullQ[i], b = hullQ[(i+1)%hullQ.length];
+    const dx = b.x-a.x, dy = b.y-a.y;
+    const len = Math.hypot(dx,dy);
+    if(len < 1e-6 || Math.abs(dx) < 1e-4 || Math.abs(dy) < 1e-4) continue;
+    const ux = dx/len, uy = dy/len;
+    let nx = -uy, ny = ux; // perpendicular candidate — flipped below to point outward
+    const mx = (a.x+b.x)/2, my = (a.y+b.y)/2;
+    if((mx-hullCx)*nx + (my-hullCy)*ny < 0){ nx = -nx; ny = -ny; }
+    const off = Math.max(len*0.12, 0.01);
+    const tick = off*0.4;
+    const p0 = { x: a.x + nx*off, y: a.y + ny*off };
+    const p1 = { x: b.x + nx*off, y: b.y + ny*off };
+    const segPts2D = [
+      { x: p0.x - nx*tick, y: p0.y - ny*tick }, { x: p0.x + nx*tick, y: p0.y + ny*tick },
+      p0, p1,
+      { x: p1.x - nx*tick, y: p1.y - ny*tick }, { x: p1.x + nx*tick, y: p1.y + ny*tick }
+    ];
+    for(const pt of segPts2D) edgeRulerPts2D.push(pt);
+    const lm = { x: (p0.x+p1.x)/2 + nx*off*0.8, y: (p0.y+p1.y)/2 + ny*off*0.8 };
+    edgeLengths.push({ x: lm.x, z: lm.y, text: `${Math.round(len*1000)} mm`, cls: 'angle-label' });
   }
 
   const mat = mesh.material.clone();
@@ -642,7 +683,7 @@ function flattenMesh(mesh){
       bevelArcPts.push(p0.x,p0.y,p0.z, p1.x,p1.y,p1.z);
     }
     const labelPos = bv.pos.clone().addScaledVector(dirAt(0.5), bevelRadius*1.9);
-    bevelLabels.push({ pos: labelPos, deg: Math.abs(bv.deg) });
+    bevelLabels.push({ pos: labelPos, text: `${Math.abs(bv.deg).toFixed(1)}°`, cls: 'bevel-label' });
   }
 
   // The arcs are CHILDREN of holder, which itself gets shifted by
@@ -654,6 +695,13 @@ function flattenMesh(mesh){
     const arcGeo = new THREE.BufferGeometry();
     arcGeo.setAttribute('position', new THREE.Float32BufferAttribute(arcPts, 3));
     holder.add(new THREE.LineSegments(arcGeo, new THREE.LineBasicMaterial({ color: 0xE8C468 })));
+  }
+  if(edgeRulerPts2D.length){
+    const rulerPts = [];
+    for(const p of edgeRulerPts2D) rulerPts.push(p.x, bounds.max.y, p.y);
+    const rulerGeo = new THREE.BufferGeometry();
+    rulerGeo.setAttribute('position', new THREE.Float32BufferAttribute(rulerPts, 3));
+    holder.add(new THREE.LineSegments(rulerGeo, new THREE.LineBasicMaterial({ color: 0xE8C468 })));
   }
   if(bevelArcPts.length){
     const bevelGeo = new THREE.BufferGeometry();
@@ -667,18 +715,21 @@ function flattenMesh(mesh){
   holder.position.sub(bounds.min); // corner at the origin, resting on the grid
   holder.updateMatrixWorld(true);
 
-  // angleLabels are NOT holder children (they're plain world-space anchors
-  // for the HTML overlay, projected fresh each frame) — these DO need the
-  // shift applied explicitly, unlike the arcs above.
+  // callouts are NOT holder children (they're plain world-space anchors for
+  // the HTML overlay, projected fresh each frame) — these DO need the shift
+  // applied explicitly, unlike the arcs/rulers above.
   const size = new THREE.Vector3().subVectors(bounds.max, bounds.min);
-  const angleLabels = angles.map(a => ({
+  const callouts = angles.map(a => ({
     pos: new THREE.Vector3(a.x - bounds.min.x, size.y, a.z - bounds.min.z),
-    deg: a.deg
+    text: a.text, cls: a.cls
   }));
   for(const bl of bevelLabels){
-    angleLabels.push({ pos: bl.pos.clone().sub(bounds.min), deg: bl.deg });
+    callouts.push({ pos: bl.pos.clone().sub(bounds.min), text: bl.text, cls: bl.cls });
   }
-  return { group: holder, width: size.x, depth: size.z, thickness: size.y, angles: angleLabels };
+  for(const el of edgeLengths){
+    callouts.push({ pos: new THREE.Vector3(el.x - bounds.min.x, size.y, el.z - bounds.min.z), text: el.text, cls: el.cls });
+  }
+  return { group: holder, width: size.x, depth: size.z, thickness: size.y, callouts };
 }
 
 // Two simple architectural-style dimension lines (a run with a small
@@ -774,7 +825,7 @@ function rebuildScene(params, result){
       isolateOverlay.add(flat.group);
       const dims = buildDimensionLines(flat.width, flat.depth, flat.thickness);
       isolateOverlay.add(dims.group);
-      activeDims = { width: flat.width, depth: flat.depth, thickness: flat.thickness, wMid: dims.wMid, dMid: dims.dMid, tMid: dims.tMid, angles: flat.angles };
+      activeDims = { width: flat.width, depth: flat.depth, thickness: flat.thickness, wMid: dims.wMid, dMid: dims.dMid, tMid: dims.tMid, callouts: flat.callouts };
       // flat.group already sits with its own corner at the origin, so its
       // center is just half its own footprint — cheaper and more accurate
       // than Box3().setFromObject here too (same looseness issue as
@@ -817,20 +868,21 @@ function resize(){
 }
 window.addEventListener('resize', resize);
 
-// Angle labels are variable in count (zero on a plain rectangle, one per
-// non-square corner otherwise), unlike the two fixed mm labels — a small
-// pool of reusable DOM elements grown on demand, trimmed back (hidden, not
-// removed, so re-isolating doesn't keep re-creating them) when a piece has
-// fewer angled corners than the previous one.
-const angleLabelPool = [];
-function getAngleLabelEl(i){
-  while(angleLabelPool.length <= i){
+// Callout labels (corner angles, side-view bevel angles, and diagonal-edge
+// lengths) are variable in count — zero on a plain rectangle, more on a
+// heavily-cut piece — unlike the three fixed w/d/t rulers. A small pool of
+// reusable DOM elements, grown on demand and trimmed back (hidden, not
+// removed, so re-isolating doesn't keep re-creating them) when a piece needs
+// fewer than the previous one.
+const calloutLabelPool = [];
+function getCalloutLabelEl(i){
+  while(calloutLabelPool.length <= i){
     const el = document.createElement('div');
-    el.className = 'dim-label angle-label';
+    el.className = 'dim-label';
     wrap.appendChild(el);
-    angleLabelPool.push(el);
+    calloutLabelPool.push(el);
   }
-  return angleLabelPool[i];
+  return calloutLabelPool[i];
 }
 
 // Keeps the mm/degree labels pinned to their own on-screen position as the
@@ -844,7 +896,7 @@ function updateDimLabels(){
     lx.classList.remove('visible');
     lz.classList.remove('visible');
     ly.classList.remove('visible');
-    for(const el of angleLabelPool) el.classList.remove('visible');
+    for(const el of calloutLabelPool) el.classList.remove('visible');
     return;
   }
   const rect = wrap.getBoundingClientRect();
@@ -860,14 +912,15 @@ function updateDimLabels(){
   ly.textContent = `${Math.round(activeDims.thickness*1000)} mm`;
   ly.style.left = py.x+'px'; ly.style.top = py.y+'px'; ly.classList.add('visible');
 
-  const angles = activeDims.angles || [];
-  for(let i=0;i<angles.length;i++){
-    const el = getAngleLabelEl(i);
-    const p = toScreen(angles[i].pos);
-    el.textContent = `${angles[i].deg.toFixed(1)}°`;
+  const callouts = activeDims.callouts || [];
+  for(let i=0;i<callouts.length;i++){
+    const el = getCalloutLabelEl(i);
+    const p = toScreen(callouts[i].pos);
+    el.textContent = callouts[i].text;
+    el.className = `dim-label ${callouts[i].cls}`;
     el.style.left = p.x+'px'; el.style.top = p.y+'px'; el.classList.add('visible');
   }
-  for(let i=angles.length;i<angleLabelPool.length;i++) angleLabelPool[i].classList.remove('visible');
+  for(let i=callouts.length;i<calloutLabelPool.length;i++) calloutLabelPool[i].classList.remove('visible');
 }
 
 function animate(){
