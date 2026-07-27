@@ -227,8 +227,10 @@ flagMat.name = 'NeedsAngleCut';
 
 let group = new THREE.Group();
 let socketGroup = new THREE.Group();
+let isolateOverlay = new THREE.Group(); // the flattened "cut sheet" clone + its dimension lines, isolate mode only
 scene.add(group);
 scene.add(socketGroup);
+scene.add(isolateOverlay);
 
 function mm(v){ return v/1000; } // mm -> meters
 
@@ -261,15 +263,16 @@ const ghostedParts = new Set(); // part identities currently toggled translucent
 function isGhosted(name){
   return ghostedParts.has(starStripped(name)) || ghostedParts.has(baseName(name));
 }
-// Set by the cut-list's "i" (isolate) button — at most one base name at a
-// time. When set, every OTHER part is hidden outright (not faded like
-// ghosting, which is meant to see through a part while its neighbors stay
-// for context; isolating is meant to look at ONE part with nothing else
-// competing for attention).
+// Set by the cut-list's "i" (isolate) button — at most one part identity at
+// a time. Isolating hides the ENTIRE normal assembly (every mesh, matching
+// or not) rather than fading everyone else like ghosting does: what's shown
+// instead is a single flattened "cut sheet" clone of just that one part —
+// see flattenMesh() and rebuildScene() — not the part in its installed
+// position/rotation, so there's nothing left of the normal render worth
+// keeping visible underneath it.
 let isolatedPart = null;
-function isIsolatedOut(name){
-  if(isolatedPart === null) return false;
-  return starStripped(name) !== isolatedPart && baseName(name) !== isolatedPart;
+function isolating(){
+  return isolatedPart !== null;
 }
 // Fades the mesh's own material — the caller is still responsible for
 // hiding that same panel's edge-line overlay (see makeAddBox etc.): the
@@ -294,14 +297,14 @@ function makeAddBox(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
-    mesh.visible = !isIsolatedOut(mesh.name);
+    mesh.visible = !isolating();
     mesh.position.set(x,y,z);
     if(rotY) mesh.rotation.y = rotY;
     if(rotX) mesh.rotation.x = rotX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isolating();
     line.position.set(x,y,z);
     if(rotY) line.rotation.y = rotY;
     if(rotX) line.rotation.x = rotX;
@@ -338,12 +341,12 @@ function makeAddPolygon(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
-    mesh.visible = !isIsolatedOut(mesh.name);
+    mesh.visible = !isolating();
     mesh.position.y = centerY;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isolating();
     line.position.y = centerY;
     targetGroup.add(mesh);
     targetGroup.add(line);
@@ -372,23 +375,176 @@ function makeAddPolygonSide(targetGroup){
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name || 'Panel';
     applyGhost(mesh);
-    mesh.visible = !isIsolatedOut(mesh.name);
+    mesh.visible = !isolating();
     mesh.position.x = centerX;
     const edges = new THREE.EdgesGeometry(geo);
     const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeColor ?? 0x0D1214, linewidth:1 }));
     line.name = (name || 'Panel') + ' (edges)';
-    line.visible = !isGhosted(mesh.name) && !isIsolatedOut(mesh.name);
+    line.visible = !isGhosted(mesh.name) && !isolating();
     line.position.x = centerX;
     targetGroup.add(mesh);
     targetGroup.add(line);
   };
 }
 
+// Reorients a clone of the given mesh so its own true thickness direction
+// points straight up, then rests it on the grid with one corner at the
+// world origin — deliberately independent of the mesh's own installed
+// position/rotation: a "this is the board you're cutting" view, not "this
+// is where it lives". A panel's thickness axis is NOT always one of its
+// three local X/Y/Z axes: addBox's plain BoxGeometry has it aligned with
+// one axis, but a tilted panel like the sloped roof's slant piece has its
+// true ~18mm thickness running diagonally across two local axes at once —
+// its smallest RAW bounding-box extent (still ~250mm, the profile's own
+// in-plane span) has nothing to do with the material thickness. Finding
+// the dominant FACE NORMAL by total triangle area instead (see
+// dominantNormal()) works for both cases without per-geometry-type
+// special-casing: a board's two big flat faces always dominate its total
+// surface area, whatever direction they happen to point.
+function dominantNormal(geo){
+  const pos = geo.attributes.position, idx = geo.index;
+  const triCount = idx ? idx.count/3 : pos.count/3;
+  const scores = new Map(); // key: rounded sign-folded normal -> accumulated area
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+  for(let t=0;t<triCount;t++){
+    const i0 = idx ? idx.getX(t*3) : t*3, i1 = idx ? idx.getX(t*3+1) : t*3+1, i2 = idx ? idx.getX(t*3+2) : t*3+2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    e1.subVectors(b,a); e2.subVectors(c,a);
+    n.crossVectors(e1,e2);
+    const area = n.length()/2;
+    if(area < 1e-12) continue;
+    n.normalize();
+    // Fold sign so a board's two OPPOSITE-facing flat faces (front/back)
+    // accumulate into the same bucket instead of splitting their area
+    // across two different keys that would each individually lose to the
+    // side walls.
+    if(n.x<0 || (n.x===0 && n.y<0) || (n.x===0 && n.y===0 && n.z<0)) n.negate();
+    const key = Math.round(n.x*100)+','+Math.round(n.y*100)+','+Math.round(n.z*100);
+    const entry = scores.get(key);
+    if(entry) entry.area += area;
+    else scores.set(key, { area, normal: n.clone() });
+  }
+  let best = null;
+  for(const entry of scores.values()) if(!best || entry.area > best.area) best = entry;
+  return best ? best.normal : new THREE.Vector3(0,1,0);
+}
+
+// Gift-wrapping (Jarvis march) convex hull of a small 2D point set — plenty
+// fast for the handful of distinct corners a panel's own footprint has.
+function convexHull(pts){
+  const n = pts.length;
+  if(n < 3) return pts.slice();
+  let startIdx = 0;
+  for(let i=1;i<n;i++){
+    if(pts[i].x < pts[startIdx].x || (pts[i].x === pts[startIdx].x && pts[i].y < pts[startIdx].y)) startIdx = i;
+  }
+  const hull = [];
+  let currentIdx = startIdx;
+  do {
+    hull.push(pts[currentIdx]);
+    let nextIdx = (currentIdx+1) % n;
+    for(let i=0;i<n;i++){
+      if(i === currentIdx) continue;
+      const cross = (pts[nextIdx].x-pts[currentIdx].x)*(pts[i].y-pts[currentIdx].y) - (pts[nextIdx].y-pts[currentIdx].y)*(pts[i].x-pts[currentIdx].x);
+      if(cross < 0) nextIdx = i;
+    }
+    currentIdx = nextIdx;
+  } while(currentIdx !== startIdx && hull.length <= n);
+  return hull;
+}
+
+function flattenMesh(mesh){
+  const geo = mesh.geometry;
+  const q1 = new THREE.Quaternion().setFromUnitVectors(dominantNormal(geo), new THREE.Vector3(0,1,0));
+
+  // q1 only pins the thickness axis upright; rotation ABOUT that axis is
+  // still whatever the geometry's own local frame happened to be — fine for
+  // a plain box (already axis-aligned either way), wrong for a genuinely
+  // angled panel like the sloped roof's slant piece, whose longest actual
+  // edge runs diagonally across two local axes, not along either one on its
+  // own. Find that real cut direction from the flattened footprint's own
+  // convex hull and add a second rotation, purely about the vertical axis,
+  // aligning the hull's longest edge with world X — so the ruler reads the
+  // number that's actually getting cut, not an artifact of whatever
+  // rotation the mesh happened to already be sitting at.
+  const posAttr = geo.attributes.position;
+  const seen = new Set();
+  const footprint = [];
+  const v = new THREE.Vector3();
+  for(let i=0;i<posAttr.count;i++){
+    v.fromBufferAttribute(posAttr, i).applyQuaternion(q1);
+    const key = Math.round(v.x*1000) + ',' + Math.round(v.z*1000); // dedup to ~1mm
+    if(!seen.has(key)){ seen.add(key); footprint.push({x:v.x, y:v.z}); }
+  }
+  const hull = convexHull(footprint);
+  let longest = { d2: -1, a: hull[0], b: hull[0] };
+  for(let i=0;i<hull.length;i++){
+    const a = hull[i], b = hull[(i+1)%hull.length];
+    const d2 = (b.x-a.x)*(b.x-a.x) + (b.y-a.y)*(b.y-a.y);
+    if(d2 > longest.d2) longest = { d2, a, b };
+  }
+  const angle = Math.atan2(longest.b.y-longest.a.y, longest.b.x-longest.a.x);
+  const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -angle);
+  const q = q2.multiply(q1);
+
+  const mat = mesh.material.clone();
+  mat.transparent = false;
+  mat.opacity = 1;
+  const clone = new THREE.Mesh(geo, mat);
+  clone.quaternion.copy(q);
+
+  const edges = new THREE.EdgesGeometry(geo);
+  const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color:0x0D1214, linewidth:1 }));
+  line.quaternion.copy(q);
+
+  const holder = new THREE.Group();
+  holder.add(clone, line);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder);
+  holder.position.sub(box.min); // corner at the origin, resting on the grid
+  holder.updateMatrixWorld(true);
+
+  const finalSize = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
+  return { group: holder, width: finalSize.x, depth: finalSize.z };
+}
+
+// Two simple architectural-style dimension lines (a run with a small
+// perpendicular tick at each end) just outside the flattened piece's own
+// footprint — width along Z=-off, depth along X=-off. Returns their
+// midpoints too, so the caller can project them to screen space each frame
+// for the mm labels (see updateDimLabels()).
+function buildDimensionLines(width, depth){
+  const off = Math.max(width, depth) * 0.06 + 0.006;
+  const tick = off * 0.5;
+  const mat = new THREE.LineBasicMaterial({ color: 0xE8C468 });
+  const g = new THREE.Group();
+
+  const wPts = [ 0,0.001,-off-tick, 0,0.001,-off+tick,  0,0.001,-off, width,0.001,-off,  width,0.001,-off-tick, width,0.001,-off+tick ];
+  const wGeo = new THREE.BufferGeometry();
+  wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPts, 3));
+  g.add(new THREE.LineSegments(wGeo, mat));
+
+  const dPts = [ -off-tick,0.001,0, -off+tick,0.001,0,  -off,0.001,0, -off,0.001,depth,  -off-tick,0.001,depth, -off+tick,0.001,depth ];
+  const dGeo = new THREE.BufferGeometry();
+  dGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPts, 3));
+  g.add(new THREE.LineSegments(dGeo, mat));
+
+  return { group: g, wMid: new THREE.Vector3(width/2, 0, -off), dMid: new THREE.Vector3(-off, 0, depth/2) };
+}
+
+// Set whenever isolating with a found match, cleared otherwise — animate()
+// reads this each frame to keep the mm labels pinned to the dimension
+// lines' own screen position as the user orbits.
+let activeDims = null; // { width, depth, wMid, dMid } — world-space, meters
+
 function rebuildScene(params, result){
   scene.remove(group);
   group = new THREE.Group();
   scene.remove(socketGroup);
   socketGroup = new THREE.Group();
+  scene.remove(isolateOverlay);
+  isolateOverlay = new THREE.Group();
 
   const addBox = makeAddBox(group);
   const addPolygon = makeAddPolygon(group);
@@ -407,33 +563,37 @@ function rebuildScene(params, result){
 
   // frame camera roughly to size — but not if the user has already grabbed
   // the view themselves; clipping planes and zoom limits still need to
-  // track scale either way. When a single part is isolated, frame ON that
-  // part's own bounding box instead of the whole model — same isometric
-  // ratios (1.1 / 0.85 / 1.35), just centered and scaled to the one piece,
-  // so a small part isn't left tiny in the middle of a wide-shot view.
+  // track scale either way. When a single part is isolated, don't frame on
+  // its installed position at all — flatten a clone into isolateOverlay
+  // (see flattenMesh()) and frame on THAT instead, same isometric ratios
+  // (1.1 / 0.85 / 1.35), padded a bit so the dimension lines fit in shot.
   const totalH = H + socketLift;
   const maxDim = Math.max(W,totalH,D);
   let frameCenter = new THREE.Vector3(0, totalH/2, 0);
   let frameDim = maxDim;
+  activeDims = null;
   if(isolatedPart){
     group.updateMatrixWorld(true);
     socketGroup.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    let found = false;
-    for(const g of [group, socketGroup]){
-      g.traverse(obj => {
-        if(obj.isMesh && baseName(obj.name) === isolatedPart){
-          box.expandByObject(obj);
-          found = true;
+    let match = null;
+    outer: for(const g of [group, socketGroup]){
+      for(const obj of g.children){
+        if(obj.isMesh && (starStripped(obj.name) === isolatedPart || baseName(obj.name) === isolatedPart)){
+          match = obj; break outer;
         }
-      });
+      }
     }
-    if(found){
-      frameCenter = box.getCenter(new THREE.Vector3());
-      const size = box.getSize(new THREE.Vector3());
-      frameDim = Math.max(size.x, size.y, size.z, 0.01);
+    if(match){
+      const flat = flattenMesh(match);
+      isolateOverlay.add(flat.group);
+      const dims = buildDimensionLines(flat.width, flat.depth);
+      isolateOverlay.add(dims.group);
+      activeDims = { width: flat.width, depth: flat.depth, wMid: dims.wMid, dMid: dims.dMid };
+      frameCenter = new THREE.Box3().setFromObject(flat.group).getCenter(new THREE.Vector3());
+      frameDim = Math.max(flat.width, flat.depth, 0.01) * 1.5;
     }
   }
+  scene.add(isolateOverlay);
   if(!viewLocked){
     controls.target.copy(frameCenter);
     camera.position.set(frameCenter.x + frameDim*1.1, frameCenter.y + frameDim*0.85, frameCenter.z + frameDim*1.35);
@@ -467,10 +627,35 @@ function resize(){
 }
 window.addEventListener('resize', resize);
 
+// Keeps the two mm labels pinned to their dimension lines' own on-screen
+// position as the user orbits/zooms — plain HTML overlay (not a THREE
+// sprite/label), positioned each frame by projecting the 3D midpoint
+// through the current camera. Cheap no-op (two style writes at most) when
+// nothing is isolated, which is the common case.
+function updateDimLabels(){
+  const lx = $('dimLabelX'), lz = $('dimLabelZ');
+  if(!activeDims){
+    lx.classList.remove('visible');
+    lz.classList.remove('visible');
+    return;
+  }
+  const rect = wrap.getBoundingClientRect();
+  const toScreen = v => {
+    const p = v.clone().project(camera);
+    return { x: (p.x*0.5+0.5)*rect.width, y: (-p.y*0.5+0.5)*rect.height };
+  };
+  const px = toScreen(activeDims.wMid), pz = toScreen(activeDims.dMid);
+  lx.textContent = `${Math.round(activeDims.width*1000)} mm`;
+  lx.style.left = px.x+'px'; lx.style.top = px.y+'px'; lx.classList.add('visible');
+  lz.textContent = `${Math.round(activeDims.depth*1000)} mm`;
+  lz.style.left = pz.x+'px'; lz.style.top = pz.y+'px'; lz.classList.add('visible');
+}
+
 function animate(){
   requestAnimationFrame(animate);
   controls.update();
   renderer.render(scene, camera);
+  updateDimLabels();
 }
 animate();
 
@@ -582,7 +767,7 @@ function refresh(){
           <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>
         </svg>
       </button></td>
-      <td class="iso"><button class="iso-btn" type="button" title="Isolate this piece, framed on its own">
+      <td class="iso"><button class="iso-btn" type="button" title="Lay this piece flat with its own cut dimensions">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3">
           <circle cx="8" cy="8" r="6.3"/>
           <line x1="8" y1="7" x2="8" y2="11.3"/>

@@ -234,6 +234,17 @@
     font-size:10px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.08em;
     margin-top:4px;
   }
+  .dim-label{
+    position:absolute; top:0; left:0;
+    transform:translate(-50%,-50%);
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px; font-weight:500; color:var(--text);
+    background:rgba(18,24,26,0.82);
+    padding:2px 6px; border-radius:3px;
+    white-space:nowrap; pointer-events:none;
+    display:none;
+  }
+  .dim-label.visible{ display:block; }
   button.btn.reset-view{
     position:absolute; bottom:14px; right:18px;
     font-size:11px; padding:6px 12px;
