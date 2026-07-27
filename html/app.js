@@ -476,6 +476,56 @@ function transformedBounds(geo, q){
   return { min, max };
 }
 
+// The hull-corner angles above only capture the in-plane (top-down) shape —
+// a through-thickness bevel (the sloped roof's edge, say, cut at an angle so
+// it meets the ridge/knee-wall correctly) looks like a perfectly straight
+// line from directly above and never shows up there; it only reads as an
+// angle when you look at the panel edge-on, from the side. Finding it means
+// looking at the actual side-wall FACE normals, not the flattened footprint.
+// A plain vertical side wall has a horizontal normal (n.y === 0); tilt that
+// wall (bevel it) and the normal picks up a y-component whose magnitude IS
+// the bevel angle (asin(n.y)) — top/bottom faces are excluded by the
+// opposite extreme (|n.y| ~ 1), and near-zero is a plain square cut, not
+// worth calling out.
+function computeBevels(geo, q){
+  const pos = geo.attributes.position, idx = geo.index;
+  const triCount = idx ? idx.count/3 : pos.count/3;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+  const clusters = new Map(); // key: rounded normal -> accumulated area + area-weighted centroid
+  for(let t=0;t<triCount;t++){
+    const i0 = idx ? idx.getX(t*3) : t*3, i1 = idx ? idx.getX(t*3+1) : t*3+1, i2 = idx ? idx.getX(t*3+2) : t*3+2;
+    a.fromBufferAttribute(pos, i0).applyQuaternion(q);
+    b.fromBufferAttribute(pos, i1).applyQuaternion(q);
+    c.fromBufferAttribute(pos, i2).applyQuaternion(q);
+    e1.subVectors(b,a); e2.subVectors(c,a);
+    n.crossVectors(e1,e2);
+    const area = n.length()/2;
+    if(area < 1e-9) continue;
+    n.normalize();
+    if(Math.abs(n.y) > 0.999 || Math.abs(n.y) < 0.01) continue;
+    const key = Math.round(n.x*50) + ',' + Math.round(n.y*50) + ',' + Math.round(n.z*50);
+    let entry = clusters.get(key);
+    if(!entry){ entry = { area:0, normal:n.clone(), sx:0, sy:0, sz:0 }; clusters.set(key, entry); }
+    const cx=(a.x+b.x+c.x)/3, cy=(a.y+b.y+c.y)/3, cz=(a.z+b.z+c.z)/3;
+    entry.area += area;
+    entry.sx += cx*area; entry.sy += cy*area; entry.sz += cz*area;
+  }
+  const bevels = [];
+  for(const entry of clusters.values()){
+    if(entry.area < 1e-6) continue; // ignore sliver/noise faces
+    const nrm = entry.normal;
+    const h = Math.hypot(nrm.x, nrm.z) || 1e-9;
+    const deg = Math.asin(Math.max(-1,Math.min(1,nrm.y))) * 180/Math.PI;
+    bevels.push({
+      deg,
+      horizN: new THREE.Vector3(nrm.x/h, 0, nrm.z/h),
+      pos: new THREE.Vector3(entry.sx/entry.area, entry.sy/entry.area, entry.sz/entry.area)
+    });
+  }
+  return bevels;
+}
+
 function flattenMesh(mesh){
   const geo = mesh.geometry;
   const q1 = new THREE.Quaternion().setFromUnitVectors(dominantNormal(geo), new THREE.Vector3(0,1,0));
@@ -510,6 +560,53 @@ function flattenMesh(mesh){
   const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -angle);
   const q = q2.multiply(q1);
 
+  // Any hull corner that isn't a plain 90° turn is exactly the kind of cut
+  // that needs the actual angle called out, not just a length — corner
+  // angles are invariant under rotation, so these are computed straight
+  // from the hull before q2's alignment; only their positions (the corner
+  // itself, and the small arc marking it) need that same alignment (and
+  // the later corner-at-origin shift) applied.
+  const cos2 = Math.cos(-angle), sin2 = Math.sin(-angle);
+  const rotate2 = (x,y) => ({ x: x*cos2 - y*sin2, y: x*sin2 + y*cos2 });
+  const angles = [];
+  const arcSegments2D = []; // raw q1-space points per corner, rotated+collected below
+  for(let i=0;i<hull.length;i++){
+    const prev = hull[(i-1+hull.length)%hull.length], p = hull[i], next = hull[(i+1)%hull.length];
+    const v1x = prev.x-p.x, v1y = prev.y-p.y, v2x = next.x-p.x, v2y = next.y-p.y;
+    const len1 = Math.hypot(v1x,v1y) || 1, len2 = Math.hypot(v2x,v2y) || 1;
+    const cosA = Math.max(-1, Math.min(1, (v1x*v2x+v1y*v2y)/(len1*len2)));
+    const deg = Math.acos(cosA) * 180/Math.PI;
+    // A plain square corner needs no callout, and near-180° isn't a real
+    // corner at all — just a collinear hull point sitting along what's
+    // actually one straight edge (rounding noise in the hull, or a
+    // triangulation vertex that happened to survive footprint dedup).
+    if(Math.abs(deg-90) < 0.5 || deg > 179) continue;
+
+    // Small arc from one edge direction to the other, radius scaled to the
+    // shorter adjacent edge so it never overruns a small panel.
+    const radius = Math.min(len1, len2) * 0.25;
+    const a1 = Math.atan2(v1y, v1x), a2raw = Math.atan2(v2y, v2x);
+    let delta = a2raw - a1;
+    while(delta > Math.PI) delta -= 2*Math.PI;
+    while(delta < -Math.PI) delta += 2*Math.PI;
+    const segs = 10, arcPts = [];
+    for(let s=0;s<segs;s++){
+      const t0 = a1 + delta*(s/segs), t1 = a1 + delta*((s+1)/segs);
+      arcPts.push(
+        rotate2(p.x + Math.cos(t0)*radius, p.y + Math.sin(t0)*radius),
+        rotate2(p.x + Math.cos(t1)*radius, p.y + Math.sin(t1)*radius),
+      );
+    }
+    arcSegments2D.push(...arcPts);
+
+    // Label anchor a little further out than the arc itself, along its
+    // own bisector, so the degree text doesn't overlap the corner.
+    const midAngle = a1 + delta/2;
+    const labelR = radius * 1.8;
+    const lp = rotate2(p.x + Math.cos(midAngle)*labelR, p.y + Math.sin(midAngle)*labelR);
+    angles.push({ x: lp.x, z: lp.y, deg });
+  }
+
   const mat = mesh.material.clone();
   mat.transparent = false;
   mat.opacity = 1;
@@ -524,11 +621,64 @@ function flattenMesh(mesh){
   holder.add(clone, line);
 
   const bounds = transformedBounds(geo, q);
+
+  // Side-view bevel arcs: swept in the vertical plane spanned by (horizN, up)
+  // rather than the flat XZ plane the corner arcs above use — that plane is
+  // exactly what a builder sees looking at the panel's edge from the side.
+  const thicknessSize = bounds.max.y - bounds.min.y;
+  const bevelRadius = Math.max(thicknessSize * 0.9, 0.006);
+  const bevels = computeBevels(geo, q);
+  const bevelArcPts = [];
+  const bevelLabels = [];
+  for(const bv of bevels){
+    const sign = bv.deg >= 0 ? 1 : -1;
+    const theta = Math.abs(bv.deg) * Math.PI/180;
+    const u = bv.horizN.clone().multiplyScalar(-sign);
+    const dirAt = t => new THREE.Vector3(0,1,0).multiplyScalar(Math.cos(t*theta)).addScaledVector(u, Math.sin(t*theta));
+    const segs = 10;
+    for(let s=0;s<segs;s++){
+      const p0 = bv.pos.clone().addScaledVector(dirAt(s/segs), bevelRadius);
+      const p1 = bv.pos.clone().addScaledVector(dirAt((s+1)/segs), bevelRadius);
+      bevelArcPts.push(p0.x,p0.y,p0.z, p1.x,p1.y,p1.z);
+    }
+    const labelPos = bv.pos.clone().addScaledVector(dirAt(0.5), bevelRadius*1.9);
+    bevelLabels.push({ pos: labelPos, deg: Math.abs(bv.deg) });
+  }
+
+  // The arcs are CHILDREN of holder, which itself gets shifted by
+  // -bounds.min below — so they need RAW (pre-shift) coordinates, same
+  // frame as clone/line, or they'd be shifted twice.
+  if(arcSegments2D.length){
+    const arcPts = [];
+    for(const p of arcSegments2D) arcPts.push(p.x, bounds.max.y, p.y);
+    const arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute('position', new THREE.Float32BufferAttribute(arcPts, 3));
+    holder.add(new THREE.LineSegments(arcGeo, new THREE.LineBasicMaterial({ color: 0xE8C468 })));
+  }
+  if(bevelArcPts.length){
+    const bevelGeo = new THREE.BufferGeometry();
+    bevelGeo.setAttribute('position', new THREE.Float32BufferAttribute(bevelArcPts, 3));
+    // Distinct color from the top-view miter arcs (amber) — these answer a
+    // different question (saw bevel setting, not in-plane cut angle) and
+    // can, in principle, both appear on the same panel.
+    holder.add(new THREE.LineSegments(bevelGeo, new THREE.LineBasicMaterial({ color: 0x7EC8E3 })));
+  }
+
   holder.position.sub(bounds.min); // corner at the origin, resting on the grid
   holder.updateMatrixWorld(true);
 
+  // angleLabels are NOT holder children (they're plain world-space anchors
+  // for the HTML overlay, projected fresh each frame) — these DO need the
+  // shift applied explicitly, unlike the arcs above.
   const size = new THREE.Vector3().subVectors(bounds.max, bounds.min);
-  return { group: holder, width: size.x, depth: size.z };
+  const angleLabels = angles.map(a => ({
+    pos: new THREE.Vector3(a.x - bounds.min.x, size.y, a.z - bounds.min.z),
+    deg: a.deg
+  }));
+  for(const bl of bevelLabels){
+    angleLabels.push({ pos: bl.pos.clone().sub(bounds.min), deg: bl.deg });
+  }
+  return { group: holder, width: size.x, depth: size.z, thickness: size.y, angles: angleLabels };
 }
 
 // Two simple architectural-style dimension lines (a run with a small
@@ -536,7 +686,7 @@ function flattenMesh(mesh){
 // footprint — width along Z=-off, depth along X=-off. Returns their
 // midpoints too, so the caller can project them to screen space each frame
 // for the mm labels (see updateDimLabels()).
-function buildDimensionLines(width, depth){
+function buildDimensionLines(width, depth, thickness){
   const off = Math.max(width, depth) * 0.06 + 0.006;
   const tick = off * 0.5;
   const mat = new THREE.LineBasicMaterial({ color: 0xE8C468 });
@@ -552,7 +702,21 @@ function buildDimensionLines(width, depth){
   dGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPts, 3));
   g.add(new THREE.LineSegments(dGeo, mat));
 
-  return { group: g, wMid: new THREE.Vector3(width/2, 0, -off), dMid: new THREE.Vector3(-off, 0, depth/2) };
+  // Thickness run — vertical, in the same offset corner both horizontal runs
+  // approach (-off,-off) rather than right on the panel's own edge, so it
+  // reads as its own ruler instead of overlapping the panel outline. Ticks
+  // run along X (not Y, which would be parallel to the line itself).
+  const tPts = [ -off-tick,0,-off, -off+tick,0,-off,  -off,0,-off, -off,thickness,-off,  -off-tick,thickness,-off, -off+tick,thickness,-off ];
+  const tGeo = new THREE.BufferGeometry();
+  tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPts, 3));
+  g.add(new THREE.LineSegments(tGeo, mat));
+
+  return {
+    group: g,
+    wMid: new THREE.Vector3(width/2, 0, -off),
+    dMid: new THREE.Vector3(-off, 0, depth/2),
+    tMid: new THREE.Vector3(-off, thickness/2, -off)
+  };
 }
 
 // Set whenever isolating with a found match, cleared otherwise — animate()
@@ -608,10 +772,14 @@ function rebuildScene(params, result){
     if(match){
       const flat = flattenMesh(match);
       isolateOverlay.add(flat.group);
-      const dims = buildDimensionLines(flat.width, flat.depth);
+      const dims = buildDimensionLines(flat.width, flat.depth, flat.thickness);
       isolateOverlay.add(dims.group);
-      activeDims = { width: flat.width, depth: flat.depth, wMid: dims.wMid, dMid: dims.dMid };
-      frameCenter = new THREE.Box3().setFromObject(flat.group).getCenter(new THREE.Vector3());
+      activeDims = { width: flat.width, depth: flat.depth, thickness: flat.thickness, wMid: dims.wMid, dMid: dims.dMid, tMid: dims.tMid, angles: flat.angles };
+      // flat.group already sits with its own corner at the origin, so its
+      // center is just half its own footprint — cheaper and more accurate
+      // than Box3().setFromObject here too (same looseness issue as
+      // flattenMesh's own bounds, just less consequential for framing).
+      frameCenter = new THREE.Vector3(flat.width/2, 0, flat.depth/2);
       frameDim = Math.max(flat.width, flat.depth, 0.01) * 1.5;
     }
   }
@@ -649,16 +817,34 @@ function resize(){
 }
 window.addEventListener('resize', resize);
 
-// Keeps the two mm labels pinned to their dimension lines' own on-screen
-// position as the user orbits/zooms — plain HTML overlay (not a THREE
-// sprite/label), positioned each frame by projecting the 3D midpoint
-// through the current camera. Cheap no-op (two style writes at most) when
-// nothing is isolated, which is the common case.
+// Angle labels are variable in count (zero on a plain rectangle, one per
+// non-square corner otherwise), unlike the two fixed mm labels — a small
+// pool of reusable DOM elements grown on demand, trimmed back (hidden, not
+// removed, so re-isolating doesn't keep re-creating them) when a piece has
+// fewer angled corners than the previous one.
+const angleLabelPool = [];
+function getAngleLabelEl(i){
+  while(angleLabelPool.length <= i){
+    const el = document.createElement('div');
+    el.className = 'dim-label angle-label';
+    wrap.appendChild(el);
+    angleLabelPool.push(el);
+  }
+  return angleLabelPool[i];
+}
+
+// Keeps the mm/degree labels pinned to their own on-screen position as the
+// user orbits/zooms — plain HTML overlay (not a THREE sprite/label),
+// positioned each frame by projecting the 3D anchor through the current
+// camera. Cheap no-op (a handful of style writes at most) when nothing is
+// isolated, which is the common case.
 function updateDimLabels(){
-  const lx = $('dimLabelX'), lz = $('dimLabelZ');
+  const lx = $('dimLabelX'), lz = $('dimLabelZ'), ly = $('dimLabelY');
   if(!activeDims){
     lx.classList.remove('visible');
     lz.classList.remove('visible');
+    ly.classList.remove('visible');
+    for(const el of angleLabelPool) el.classList.remove('visible');
     return;
   }
   const rect = wrap.getBoundingClientRect();
@@ -666,11 +852,22 @@ function updateDimLabels(){
     const p = v.clone().project(camera);
     return { x: (p.x*0.5+0.5)*rect.width, y: (-p.y*0.5+0.5)*rect.height };
   };
-  const px = toScreen(activeDims.wMid), pz = toScreen(activeDims.dMid);
+  const px = toScreen(activeDims.wMid), pz = toScreen(activeDims.dMid), py = toScreen(activeDims.tMid);
   lx.textContent = `${Math.round(activeDims.width*1000)} mm`;
   lx.style.left = px.x+'px'; lx.style.top = px.y+'px'; lx.classList.add('visible');
   lz.textContent = `${Math.round(activeDims.depth*1000)} mm`;
   lz.style.left = pz.x+'px'; lz.style.top = pz.y+'px'; lz.classList.add('visible');
+  ly.textContent = `${Math.round(activeDims.thickness*1000)} mm`;
+  ly.style.left = py.x+'px'; ly.style.top = py.y+'px'; ly.classList.add('visible');
+
+  const angles = activeDims.angles || [];
+  for(let i=0;i<angles.length;i++){
+    const el = getAngleLabelEl(i);
+    const p = toScreen(angles[i].pos);
+    el.textContent = `${angles[i].deg.toFixed(1)}°`;
+    el.style.left = p.x+'px'; el.style.top = p.y+'px'; el.classList.add('visible');
+  }
+  for(let i=angles.length;i<angleLabelPool.length;i++) angleLabelPool[i].classList.remove('visible');
 }
 
 function animate(){
