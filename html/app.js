@@ -454,6 +454,30 @@ function convexHull(pts){
   return hull;
 }
 
+// Drops hull points that don't represent a real corner at all — just a
+// point sitting on what's actually one straight edge. These turn up because
+// the footprint dedup in flattenMesh merges top/bottom-face vertices only by
+// (x,z), so a beveled edge's top-face and bottom-face corners (offset from
+// each other in x/z by the bevel) both survive as separate, nearly-collinear
+// hull points instead of one. Left in, they'd fragment that one straight
+// edge into several tiny fake ones — both a spurious near-180° "corner" and,
+// worse, a handful of spurious short "cut edges" once edge lengths get
+// called out too.
+function simplifyHull(hull){
+  const n = hull.length;
+  const out = [];
+  for(let i=0;i<n;i++){
+    const prev = hull[(i-1+n)%n], p = hull[i], next = hull[(i+1)%n];
+    const v1x = prev.x-p.x, v1y = prev.y-p.y, v2x = next.x-p.x, v2y = next.y-p.y;
+    const len1 = Math.hypot(v1x,v1y) || 1, len2 = Math.hypot(v2x,v2y) || 1;
+    const cosA = Math.max(-1, Math.min(1, (v1x*v2x+v1y*v2y)/(len1*len2)));
+    const deg = Math.acos(cosA) * 180/Math.PI;
+    if(deg > 179) continue;
+    out.push(p);
+  }
+  return out.length >= 3 ? out : hull;
+}
+
 // Actual transformed-vertex bounding box, NOT THREE's Box3.setFromObject —
 // that method transforms the geometry's own LOCAL (axis-aligned) bounding
 // box's 8 corners by the object's world matrix, which only stays tight if
@@ -549,7 +573,7 @@ function flattenMesh(mesh){
     const key = Math.round(v.x*1000) + ',' + Math.round(v.z*1000); // dedup to ~1mm
     if(!seen.has(key)){ seen.add(key); footprint.push({x:v.x, y:v.z}); }
   }
-  const hull = convexHull(footprint);
+  const hull = simplifyHull(convexHull(footprint));
   let longest = { d2: -1, a: hull[0], b: hull[0] };
   for(let i=0;i<hull.length;i++){
     const a = hull[i], b = hull[(i+1)%hull.length];
@@ -611,16 +635,22 @@ function flattenMesh(mesh){
   // rectangle, but on a shape like this one (a trapezoid, a mitered corner)
   // the actual cut edges running diagonally through that box have their own
   // length, not derivable from width/depth without doing the trig yourself.
-  // Skip edges that ARE axis-aligned; those already read straight off the
-  // width/depth rulers and don't need a second ruler laid right on top. That
-  // axis-alignment test has to run in the SAME (post-q2) frame the width/
-  // depth rulers themselves use, not the raw q1-space hull — a panel that's
-  // already installed at a diagonal in the room (e.g. a mitered corner
-  // socket run) can have edges that are perfectly axis-aligned in the final,
-  // longest-edge-aligned frame while looking diagonal in q1-space alone,
-  // which would otherwise flag its own long edges as spurious "diagonal"
-  // duplicates of the width/depth numbers.
+  // An axis-aligned edge is only redundant with those rulers if it ALSO
+  // spans the piece's full extent on that axis — a stepped/notched profile
+  // can have a short axis-aligned edge (a partial run, not the full width or
+  // depth) whose own length isn't readable off either ruler at all, so
+  // alignment alone isn't enough to skip it; it has to actually match the
+  // corresponding ruler's length too. That comparison has to run in the SAME
+  // (post-q2) frame the width/depth rulers themselves use, not the raw
+  // q1-space hull — a panel that's already installed at a diagonal in the
+  // room (e.g. a mitered corner socket run) can have edges that are
+  // perfectly axis-aligned in the final, longest-edge-aligned frame while
+  // looking diagonal in q1-space alone, which would otherwise flag its own
+  // long edges as spurious "diagonal" duplicates of the width/depth numbers.
   const hullQ = hull.map(p => rotate2(p.x, p.y));
+  const hullXs = hullQ.map(p => p.x), hullYs = hullQ.map(p => p.y);
+  const totalW = Math.max(...hullXs) - Math.min(...hullXs);
+  const totalD = Math.max(...hullYs) - Math.min(...hullYs);
   const edgeLengths = [];
   const edgeRulerPts2D = [];
   const hullCx = hullQ.reduce((s,p) => s+p.x, 0) / hullQ.length;
@@ -629,7 +659,10 @@ function flattenMesh(mesh){
     const a = hullQ[i], b = hullQ[(i+1)%hullQ.length];
     const dx = b.x-a.x, dy = b.y-a.y;
     const len = Math.hypot(dx,dy);
-    if(len < 1e-6 || Math.abs(dx) < 1e-4 || Math.abs(dy) < 1e-4) continue;
+    if(len < 1e-6) continue;
+    const isHorizontal = Math.abs(dy) < 1e-4, isVertical = Math.abs(dx) < 1e-4;
+    if(isHorizontal && Math.abs(len-totalW) < 1e-4) continue;
+    if(isVertical && Math.abs(len-totalD) < 1e-4) continue;
     const ux = dx/len, uy = dy/len;
     let nx = -uy, ny = ux; // perpendicular candidate — flipped below to point outward
     const mx = (a.x+b.x)/2, my = (a.y+b.y)/2;
