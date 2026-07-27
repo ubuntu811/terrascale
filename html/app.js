@@ -988,6 +988,12 @@ function hashStr(str){
 // `undefined` here means "whatever this browser's default locale is."
 const currency = n => n.toLocaleString(undefined, { style:'currency', currency:'CHF', maximumFractionDigits:2 });
 
+// Shared with buildMarkdown()'s starredNote below — previously this
+// explanation only existed in the exported .md, so the "*" sitting on a
+// live cut-list row (before anyone's exported anything) had no explanation
+// anywhere in the app itself.
+const STARRED_EXPLANATION = "this piece's far end isn't square. The length shown is the longer, straight-cut dimension (safe to order — you can always remove material, not add it back); the actual angle at that end needs to be checked against the corner panel and cut or filed to fit.";
+
 function currentParams(){
   return {
     width: +inputs.width.value,
@@ -1110,6 +1116,10 @@ function refresh(){
 
   $('fitWarning').style.display = result.invalid ? 'block' : 'none';
 
+  const hasStarred = result.parts.some(p => p.name.endsWith(' *'));
+  $('starredLegend').innerHTML = hasStarred ? `<b>*</b> — ${STARRED_EXPLANATION}` : '';
+  $('starredLegend').classList.toggle('visible', hasStarred);
+
   const ts = new Date().toISOString();
   const dataStr = JSON.stringify(params) + '|' + result.total.toFixed(2);
   const hash = hashStr(dataStr);
@@ -1145,7 +1155,7 @@ function buildMarkdown(params, result, hash){
     ? `\n> Corner cut is ${result.angleFromFront.toFixed(1)}° off the front wall / ${result.angleFromRight.toFixed(1)}° off the side wall. The joint where the corner panel meets the front-infill and side panels isn't mitered here — that angle-cutting is on whoever builds it (see the module notes if you're curious why).\n`
     : '';
   const starredNote = result.parts.some(p => p.name.endsWith(' *'))
-    ? `\n> **\\*** — this piece's far end isn't square. The length given is the longer, straight-cut dimension (safe to order — you can always remove material, not add it back); the actual angle at that end needs to be checked against the corner panel and cut or filed to fit. The 3D preview shows the fitted result, not this straight-cut blank.\n`
+    ? `\n> **\\*** — ${STARRED_EXPLANATION} The 3D preview shows the fitted result, not this straight-cut blank.\n`
     : '';
 
   return `---

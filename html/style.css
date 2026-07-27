@@ -314,6 +314,12 @@
   .total-row .k{ font-size:11px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.06em; }
   .total-row .v{ font-size:20px; color:var(--text); }
 
+  .starred-legend{
+    margin-top:8px; font-size:11px; color:var(--text-faint); line-height:1.5;
+    display:none;
+  }
+  .starred-legend.visible{ display:block; }
+
   .receipt-meta{
     margin-top:18px; padding:12px; background:var(--bg-inset);
     border:1px solid var(--line-soft); border-radius:3px;
