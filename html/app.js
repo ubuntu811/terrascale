@@ -216,7 +216,7 @@ const trackMat = new THREE.MeshStandardMaterial({ color:0xB9C0BC, roughness:0.4,
 // so it reads as "needs confirming with whoever's cutting it" rather than
 // looking like an ordinary, fully-specified square-cut piece.
 const flagMat = new THREE.MeshStandardMaterial({
-  color:0xC08650, roughness:0.75, metalness:0.05, transparent:true, opacity:0.6
+  color:0xC08650, roughness:0.75, metalness:0.05, transparent:true, opacity:0.8
 });
 // Names below are purely for the .obj/.mtl export (OBJExporter writes
 // `usemtl <material.name>`) — unused by the live WebGL render.
