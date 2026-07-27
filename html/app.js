@@ -988,6 +988,11 @@ function hashStr(str){
 // `undefined` here means "whatever this browser's default locale is."
 const currency = n => n.toLocaleString(undefined, { style:'currency', currency:'CHF', maximumFractionDigits:2 });
 
+// Bump alongside the matching git tag on each release — shown in the
+// receipt footer so a bug report or an old bookmarked link can be tied
+// back to the code that produced it.
+const APP_VERSION = '1.1.0';
+
 // Shared with buildMarkdown()'s starredNote below — previously this
 // explanation only existed in the exported .md, so the "*" sitting on a
 // live cut-list row (before anyone's exported anything) had no explanation
@@ -1128,6 +1133,7 @@ function refresh(){
     `<b>wood</b> ${result.woodArea.toFixed(2)} m² · <b>glass</b> ${result.glassArea.toFixed(2)} m²<br>
      <b>calculated</b> ${ts.slice(0,19).replace('T',' ')} UTC<br>
      <b>ref</b> #${hash} — recompute to verify<br>
+     <b>terra-scale</b> v${APP_VERSION}<br>
      no cookies were harmed (we don't have any)`;
 
   rebuildScene(params, result);
