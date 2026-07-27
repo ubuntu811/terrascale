@@ -234,18 +234,32 @@ function mm(v){ return v/1000; } // mm -> meters
 
 // ---------- per-part visibility ("ghost") toggle ----------
 // Cut-list rows and rendered meshes don't always share one exact name — a
-// row like "Side panel" (qty 2) covers two meshes named "Side panel (left)"
-// and "Side panel (right)", and some rows carry their own qualifier
-// ("Kick panel (soil retainer)") that the mesh doesn't repeat. Stripping a
-// trailing " *" (the needs-cut flag) and a trailing "(...)" qualifier from
-// both sides before comparing lines them back up without hardcoding every
-// row/mesh pairing by hand.
-function baseName(name){
-  return name.replace(/\s*\*\s*$/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+// row like "Side panel (sloped)" (qty 2) covers two meshes named "Side
+// panel (left)" and "Side panel (right)", sharing nothing but the "Side
+// panel" prefix, so matching them needs the qualifier stripped off both
+// sides. But NOT every qualifier is a redundant qty-grouping label: corner's
+// "Side panel (left)" and "Side panel (right, cut)" are two independent
+// qty:1 rows that only happen to share a "Side panel" prefix too — their
+// qualifier IS the distinguishing identity, and stripping it collapsed both
+// into the same ghost/isolate target (a real bug, not just an edge case).
+// starStripped() only removes the trailing " *" flag; baseName() also
+// removes a trailing "(...)" qualifier. Row identity uses baseName() only
+// when qty>1 (where the mesh names genuinely don't match the row name
+// without stripping); qty:1 rows use starStripped(), keeping their
+// qualifier intact. The mesh-side check doesn't know which rule produced
+// the stored key, so it tries both forms.
+function starStripped(name){
+  return name.replace(/\s*\*\s*$/, '').trim();
 }
-const ghostedParts = new Set(); // base names currently toggled translucent
+function baseName(name){
+  return starStripped(name).replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+function partIdentity(part){
+  return part.qty > 1 ? baseName(part.name) : starStripped(part.name);
+}
+const ghostedParts = new Set(); // part identities currently toggled translucent
 function isGhosted(name){
-  return ghostedParts.has(baseName(name));
+  return ghostedParts.has(starStripped(name)) || ghostedParts.has(baseName(name));
 }
 // Set by the cut-list's "i" (isolate) button — at most one base name at a
 // time. When set, every OTHER part is hidden outright (not faded like
@@ -254,7 +268,8 @@ function isGhosted(name){
 // competing for attention).
 let isolatedPart = null;
 function isIsolatedOut(name){
-  return isolatedPart !== null && baseName(name) !== isolatedPart;
+  if(isolatedPart === null) return false;
+  return starStripped(name) !== isolatedPart && baseName(name) !== isolatedPart;
 }
 // Fades the mesh's own material — the caller is still responsible for
 // hiding that same panel's edge-line overlay (see makeAddBox etc.): the
@@ -574,7 +589,7 @@ function refresh(){
           <circle cx="8" cy="4.8" r="0.9" fill="currentColor" stroke="none"/>
         </svg>
       </button></td>`;
-    const base = baseName(p.name);
+    const base = partIdentity(p);
     const visBtn = tr.querySelector('.vis-btn');
     visBtn.classList.toggle('active', ghostedParts.has(base));
     visBtn.addEventListener('click', () => {
