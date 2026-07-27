@@ -59,6 +59,12 @@ document.querySelectorAll('.shape-chip[data-shape]').forEach(chip => {
     const shapeId = chip.dataset.shape;
     if(shapeId === activeShape.id) return; // already selected, don't stomp on edits
     setShape(shapeId);
+    // An isolated part's identity is only meaningful within the shape that
+    // produced it — switching shapes means the isolate/flatten view goes
+    // looking for a mesh name that doesn't exist in the new shape's assembly
+    // at all, finds no match, and renders nothing (an empty viewport) rather
+    // than falling back to the normal view.
+    isolatedPart = null;
     const d = SHAPE_DEFAULTS[shapeId];
     if(d){
       inputs.width.value = d.width;
