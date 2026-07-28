@@ -224,8 +224,18 @@ const trackMat = new THREE.MeshStandardMaterial({ color:0xB9C0BC, roughness:0.4,
 // isn't fully solved here (e.g. corner's non-mitered diagonal-facing end),
 // so it reads as "needs confirming with whoever's cutting it" rather than
 // looking like an ordinary, fully-specified square-cut piece.
+// Solid, not transparent — transparency-as-signal barely reads regardless of
+// opacity % when the flagged piece is the same wood color as everything
+// around/behind it (confirmed by testing: even at 100% opacity + a glaring
+// diagnostic color, the sloped roof's flagged slant piece is still mostly
+// occluded by neighboring panels and the glass pane from most angles — that
+// piece's real problem is occlusion, not contrast, and no amount of opacity
+// tuning fixes occlusion). A distinct tint reads as "different piece" even
+// through a small visible sliver, which pure transparency never did. Reuses
+// the same amber accent as the isolate view's rulers/angle arcs, so amber
+// consistently means "this needs a closer look" everywhere in the app.
 const flagMat = new THREE.MeshStandardMaterial({
-  color:0xC08650, roughness:0.75, metalness:0.05, transparent:true, opacity:0.8
+  color:0xE8C468, roughness:0.75, metalness:0.05
 });
 // Names below are purely for the .obj/.mtl export (OBJExporter writes
 // `usemtl <material.name>`) — unused by the live WebGL render.
