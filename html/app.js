@@ -1149,7 +1149,9 @@ function refresh(){
   $('fitWarning').style.display = result.invalid ? 'block' : 'none';
 
   const hasStarred = result.parts.some(p => p.name.endsWith(' *'));
-  $('starredLegend').innerHTML = hasStarred ? `<b>*</b> — ${STARRED_EXPLANATION}` : '';
+  $('starredLegend').innerHTML = hasStarred
+    ? `<div class="legend-swatches"><span class="swatch wood"></span>normal<span class="swatch flagged"></span>flagged, needs a closer look (*)</div><b>*</b> — ${STARRED_EXPLANATION}`
+    : '';
   $('starredLegend').classList.toggle('visible', hasStarred);
 
   const ts = new Date().toISOString();

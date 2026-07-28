@@ -305,6 +305,7 @@
   .swatch.wood{ background:var(--wood); }
   .swatch.glass{ background:var(--glass); }
   .swatch.hardware{ background:#9AA6A0; }
+  .swatch.flagged{ background:#E8C468; }
 
   .total-row{
     display:flex; justify-content:space-between; align-items:baseline;
@@ -319,6 +320,12 @@
     display:none;
   }
   .starred-legend.visible{ display:block; }
+  .starred-legend .legend-swatches{
+    display:flex; align-items:center; gap:6px; margin-bottom:6px;
+    color:var(--text-muted);
+  }
+  .starred-legend .legend-swatches .swatch{ margin-right:0; }
+  .starred-legend .legend-swatches .swatch.flagged{ margin-left:10px; }
 
   .receipt-meta{
     margin-top:18px; padding:12px; background:var(--bg-inset);
