@@ -59,12 +59,15 @@ document.querySelectorAll('.shape-chip[data-shape]').forEach(chip => {
     const shapeId = chip.dataset.shape;
     if(shapeId === activeShape.id) return; // already selected, don't stomp on edits
     setShape(shapeId);
-    // An isolated part's identity is only meaningful within the shape that
-    // produced it — switching shapes means the isolate/flatten view goes
-    // looking for a mesh name that doesn't exist in the new shape's assembly
-    // at all, finds no match, and renders nothing (an empty viewport) rather
-    // than falling back to the normal view.
+    // A ghosted/isolated part's identity is only meaningful within the shape
+    // that produced it. Isolating on a stale identity finds no matching mesh
+    // and renders an empty viewport instead of falling back to the normal
+    // view (fixed earlier); ghosting is more subtly confusing — a leftover
+    // identity that happens to also exist in the new shape (e.g. "Side
+    // panel") would silently carry the translucent toggle over onto an
+    // unrelated part the user never touched.
     isolatedPart = null;
+    ghostedParts.clear();
     const d = SHAPE_DEFAULTS[shapeId];
     if(d){
       inputs.width.value = d.width;
@@ -999,33 +1002,47 @@ const APP_VERSION = '1.1.0';
 // anywhere in the app itself.
 const STARRED_EXPLANATION = "this piece's far end isn't square. The length shown is the longer, straight-cut dimension (safe to order — you can always remove material, not add it back); the actual angle at that end needs to be checked against the corner panel and cut or filed to fit.";
 
+// The HTML min/max attributes on these inputs (e.g. width's min="100") are
+// only ever a browser display hint — nothing stops a value like "-500" from
+// being typed, read via .value, and fed straight into geometry, producing
+// nonsense (negative-width panels, near-zero panels, a garbage price) rather
+// than an error. Clamping here, at the one place raw input values actually
+// become params, enforces what those attributes already claim to promise —
+// reusing them instead of duplicating the same numbers as literals.
+function numVal(el){
+  const v = +el.value;
+  const min = el.min !== '' ? +el.min : -Infinity;
+  const max = el.max !== '' ? +el.max : Infinity;
+  return Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
+}
+
 function currentParams(){
   return {
-    width: +inputs.width.value,
-    height: +inputs.height.value,
-    depth: +inputs.depth.value,
-    thickness: +inputs.thickness.value,
-    sideX: +inputs.sideX.value,
-    sideZ: +inputs.sideZ.value,
-    kneeHeight: +inputs.kneeHeight.value,
-    flatDepth: +inputs.flatDepth.value,
+    width: numVal(inputs.width),
+    height: numVal(inputs.height),
+    depth: numVal(inputs.depth),
+    thickness: numVal(inputs.thickness),
+    sideX: numVal(inputs.sideX),
+    sideZ: numVal(inputs.sideZ),
+    kneeHeight: numVal(inputs.kneeHeight),
+    flatDepth: numVal(inputs.flatDepth),
     frontGlass: inputs.frontGlass.checked,
     vent: inputs.vent.checked,
-    ventHeight: +inputs.ventHeight.value,
+    ventHeight: numVal(inputs.ventHeight),
     kick: inputs.kick.checked,
-    kickHeight: +inputs.kickHeight.value,
+    kickHeight: numVal(inputs.kickHeight),
     kickGlass: inputs.kickGlass.checked,
     channelGlass: inputs.channelGlass.checked,
-    channelDepth: +inputs.channelDepth.value,
-    glassOverlap: +inputs.glassOverlap.value,
+    channelDepth: numVal(inputs.channelDepth),
+    glassOverlap: numVal(inputs.glassOverlap),
     socket: inputs.socket.checked,
-    socketHeight: +inputs.socketHeight.value,
-    socketInset: +inputs.socketInset.value,
+    socketHeight: numVal(inputs.socketHeight),
+    socketInset: numVal(inputs.socketInset),
     socketSkipBack: inputs.socketSkipBack.checked,
     square90: inputs.square90.checked,
     insertFromTop: inputs.insertFromTop.checked,
-    rateWood: +inputs.rateWood.value,
-    rateGlass: +inputs.rateGlass.value
+    rateWood: numVal(inputs.rateWood),
+    rateGlass: numVal(inputs.rateGlass)
   };
 }
 
