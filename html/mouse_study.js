@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, leaping, jumping, galloping, geometryOf, sitting, loping, LOPE, strutting, flying, FLY, draped, trotting, creeping, CREEP, reach, lean, footPoints, flatten, step_,
   swivel, sway, turnHead, heels, settle, footing, SEED, grip, clearance, turnY, face, SPINE, TAIL, JUMP, GALLOP, TROT, LEAP, HIND, FRONT, WALK, CROUCH, walking } from './mouse_rig.js';
 import { PAINT, features } from './mouse_ink.js';
+import { stlOf } from './mouse_stl.js';
 
 // ---------- the scene ----------
 const canvas = document.getElementById('study');
@@ -83,7 +84,7 @@ async function mascot(on) {
     ink = { parts: [...made, ...drawn] };
   }
   for (const part of ink.parts) part.visible = on;
-  mesh.layers.set(on ? 1 : 0);          // (not drawn, but its bones' passengers still are: hiding it hid the smile)
+  mesh.layers.set(on ? 1 : 0);          // (not drawn, but its bones' passengers still are: hiding it hid the tuft)
 }
 
 async function shellFur(on) {
@@ -186,6 +187,7 @@ let gear = 0, steer = 0, heading = 0, posed = null;
 window.addEventListener('keydown', e => {
   const key = e.code;
   if (key === 'KeyB') { setBranch(!onBranch); return; }
+  if (key === 'KeyP') { saveStl(); return; }
   if (key === 'KeyF') { clearFloor(!cleared); return; }
   if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'Space'].includes(key)) return;
   if (onBranch && !['KeyW', 'KeyS'].includes(key)) return;
@@ -455,9 +457,22 @@ const stepping = { planted: {} };
 const pointer = { at: new THREE.Vector2(), moved: -Infinity, on: true };
 canvas.addEventListener('pointermove', e => { pointer.at.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2); pointer.moved = performance.now(); });
 canvas.addEventListener('pointerleave', () => { pointer.moved = -Infinity; });
-// the head is steered with it, relative to its body: middle of the window is straight ahead, left and right turn it that way (its own left and right), up and down tip it
-function towardsPointer() {
-  return { yaw: -clamp(pointer.at.x * 1.4, -1, 1) * 1.65, pitch: -clamp(pointer.at.y * 1.3, -1, 1) * 0.9 };          // (yaw + is to its left, pitch + is down)
+// the nose follows it as seen on screen: pointer on the nose is straight ahead, from any camera angle
+function towardsPointer(pose) {
+  mouse.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const pivot = pose.p[index.neck1], nose = new THREE.Vector3(0, 0, 0.035).applyQuaternion(pose.q[index.head]).add(pose.p[index.head]);
+  const at_ = mouse.localToWorld(nose.clone()), eye = camera.getWorldPosition(new THREE.Vector3());
+  // a pane through the nose facing the camera; the further from the nose, the further it comes out towards you
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(pointer.at, camera);
+  const pane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), at_), target = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(pane, target)) return null;
+  target.addScaledVector(eye.sub(at_).normalize(), 0.6 * target.distanceTo(at_));
+  const to = mouse.worldToLocal(target).sub(pivot), from = nose.clone().sub(pivot);
+  const turn = v => Math.atan2(v.x, v.z), drop = v => Math.atan2(-v.y, Math.hypot(v.x, v.z));
+  const yaw = Math.atan2(Math.sin(turn(to) - turn(from)), Math.cos(turn(to) - turn(from)));
+  return { yaw: clamp(1.7 * yaw, -1.65, 1.65), pitch: clamp(1.7 * (drop(to) - drop(from)), -1, 0.9) };
 }
 function interesting() {
   const out = [];
@@ -484,7 +499,7 @@ function watch(pose, dt) {
   const moving = Math.max(at.creep, at.walk, at.trot, at.run);
   gaze.since += dt;
   let want = null;
-  const mine = pointer.on && performance.now() - pointer.moved < 15000 ? towardsPointer() : null;
+  const mine = pointer.on && performance.now() - pointer.moved < 15000 ? towardsPointer(pose) : null;
   if (!mine && moving > 0.2 && at.jump < 0 && !onBranch) {
     const things_ = interesting();
     // looks at one thing for a moment, then at something it has not just looked at
@@ -615,15 +630,34 @@ function body_() {
 
 function begin(name) { act = name; since = 0; }
 
+// ---------- STL: the pose as it is now (whiskers and the paper-thin face details are left off: nothing a printer could make) ----------
+function printable() {
+  const inked = ink && ink.parts[0].visible, mesh = inked ? ink.parts[0] : figure.mesh;
+  const bone = mesh.geometry.attributes.skinIndex, weight = mesh.geometry.attributes.skinWeight;
+  const whisker = i => [0, 1, 2, 3].some(n => weight.getComponent(i, n) > 0.4 && DATA.bones[bone.getComponent(i, n)].startsWith('whisk'));
+  const flat = new Set(['muzzle', 'pore', 'lid']);
+  const leaveOut = (three, material, alone) => alone && flat.has(DATA.mesh.groups[material]?.[0]) || three.some(whisker);          // (the muzzle's own skin is painted 'muzzle' too: only the patch laid over it goes)
+  mouse.updateMatrixWorld(true);
+  return stlOf([{ mesh, leaveOut }], inked ? ink.parts.slice(1) : []);
+}
+function saveStl() {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([printable()], { type: 'model/stl' }));
+  link.download = `mouse_${ink && ink.parts[0].visible ? 'mascot_' : ''}${posed || (act === 'auto' ? 'pose' : act)}.stl`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
 const bar = document.createElement('div');
 bar.id = 'bar';
-for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'steer head'], ['fuzzy', 'fuzzy fur'], ['mascot', 'mascot'], ['bones', 'bones']]) {
+for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'steer head'], ['fuzzy', 'fuzzy fur'], ['mascot', 'mascot'], ['bones', 'bones'], ['stl', 'save STL (P)']]) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
   button.dataset.key = key;
   button.setAttribute('aria-pressed', String(key === 'auto' || key === 'look'));
   button.addEventListener('click', () => {
+    if (key === 'stl') { saveStl(); return; }
     if (key === 'floor') {
       clearFloor(!cleared);
       button.setAttribute('aria-pressed', String(cleared));
@@ -737,4 +771,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.mouseStudy = { rest: () => at.drape, hop: () => over && { u: over.u, far: over.far, high: over.high }, feet: () => { mouse.updateMatrixWorld(); return ['fingers.L', 'fingers.R', 'toes.L', 'toes.R'].map(n => { const w = bones[index[n]].position.clone().applyMatrix4(mouse.matrixWorld); return +((w.y - heightAt(w.x, w.z)) * 1000).toFixed(1); }); }, clearFloor, gaze: () => ({ ...gaze }), tip: () => bones[index[TAIL[TAIL.length - 1]]].position.toArray().map(v => v * 1000), clearance: () => clearance * 1000, toes: (kind, u) => { const pose = kind === 'walk' ? walking(u) : kind === 'trot' ? trotting(u) : galloping(u); flatten(pose, 'L', FRONT, p => p.y); flatten(pose, 'L', HIND, p => p.y); return ['fingers.L', 'toes.L'].flatMap(n => { const i = index[n], tip = new THREE.Vector3(0, -0.0008, 0.0055).applyQuaternion(pose.q[i]).add(pose.p[i]); return [pose.p[i].y * 1000, tip.y * 1000]; }); }, clock: () => clock, load: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }), gripping: () => gripping, setBranch, branch: () => ({ along, going, around }), goto: u => { along = u; }, heightAt, put: (x, z, h) => { mouse.position.x = x; mouse.position.z = z; heading = h; }, under, sample: (kind, u) => { const pose = kind === 'trot' ? trotting(u) : galloping(u); return ['hips', 'paw.L', 'hindfoot.L'].flatMap(n => [pose.p[index[n]].y, pose.p[index[n]].z]); }, holdTrot: u => { at.heldTrot = u; }, at, state: () => ({ gear, heading, steer, act, x: mouse.position.x, z: mouse.position.z }), hold: u => { at.held = u; }, where: () => mouse.position.z, nose: () => bones[index.head].position.clone().add(new THREE.Vector3(0, 0, 0.035).applyQuaternion(bones[index.head].quaternion)), begin: name => { chosen = name; begin(name); }, camera, controls, bones: () => { boneLines.visible = joints.visible = true; } };
+window.mouseStudy = { printable, rest: () => at.drape, hop: () => over && { u: over.u, far: over.far, high: over.high }, feet: () => { mouse.updateMatrixWorld(); return ['fingers.L', 'fingers.R', 'toes.L', 'toes.R'].map(n => { const w = bones[index[n]].position.clone().applyMatrix4(mouse.matrixWorld); return +((w.y - heightAt(w.x, w.z)) * 1000).toFixed(1); }); }, clearFloor, gaze: () => ({ ...gaze }), tip: () => bones[index[TAIL[TAIL.length - 1]]].position.toArray().map(v => v * 1000), clearance: () => clearance * 1000, toes: (kind, u) => { const pose = kind === 'walk' ? walking(u) : kind === 'trot' ? trotting(u) : galloping(u); flatten(pose, 'L', FRONT, p => p.y); flatten(pose, 'L', HIND, p => p.y); return ['fingers.L', 'toes.L'].flatMap(n => { const i = index[n], tip = new THREE.Vector3(0, -0.0008, 0.0055).applyQuaternion(pose.q[i]).add(pose.p[i]); return [pose.p[i].y * 1000, tip.y * 1000]; }); }, clock: () => clock, load: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }), gripping: () => gripping, setBranch, branch: () => ({ along, going, around }), goto: u => { along = u; }, heightAt, put: (x, z, h) => { mouse.position.x = x; mouse.position.z = z; heading = h; }, under, sample: (kind, u) => { const pose = kind === 'trot' ? trotting(u) : galloping(u); return ['hips', 'paw.L', 'hindfoot.L'].flatMap(n => [pose.p[index[n]].y, pose.p[index[n]].z]); }, holdTrot: u => { at.heldTrot = u; }, at, state: () => ({ gear, heading, steer, act, x: mouse.position.x, z: mouse.position.z }), hold: u => { at.held = u; }, where: () => mouse.position.z, noseWorld: () => { mouse.updateMatrixWorld(); return mouse.localToWorld(bones[index.head].position.clone().add(new THREE.Vector3(0, 0, 0.035).applyQuaternion(bones[index.head].quaternion))); }, nose: () => bones[index.head].position.clone().add(new THREE.Vector3(0, 0, 0.035).applyQuaternion(bones[index.head].quaternion)), begin: name => { chosen = name; begin(name); }, camera, controls, bones: () => { boneLines.visible = joints.visible = true; } };
