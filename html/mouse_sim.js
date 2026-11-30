@@ -1,6 +1,7 @@
 // Mice in a terrarium, to leave running on a second screen. Unlinked on purpose.
 // The mouse itself (body and every pose) is mouse_rig.js, shared with the study page.
 import * as THREE from 'three';
+import FULL from './mouse_full.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { index, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, drinking, drinkingMouth, DRINK, draped, onRidge, jumping, galloping, trotting, flying, FLY, walking, creeping, CREEP, lean,
   swivel, sway, turnHead, heels, settle, footing, grip, turnY, JUMP, GALLOP, TROT, WALK, CROUCH } from './mouse_rig.js';
@@ -472,7 +473,7 @@ function lyingSpot(route) {
 
 class Mouse {
   constructor(coat, x, z, side) {
-    this.body = createBody(coat);
+    this.body = createBody(FULL, coat);
     scene.add(this.body.group);
     this.cheese = new THREE.Mesh(cheeseShape, matte(0xf0c23c));
     this.seed = seedShape();

@@ -6,6 +6,7 @@ import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, 
   swivel, sway, turnHead, heels, settle, footing, SEED, grip, clearance, turnY, face, SPINE, TAIL, JUMP, GALLOP, TROT, LEAP, HIND, FRONT, WALK, CROUCH, walking } from './mouse_rig.js';
 import { PAINT, features } from './mouse_ink.js';
 import { stlOf } from './mouse_stl.js';
+import SLIM from './mouse_study_slim.js';
 
 // ---------- the scene ----------
 const canvas = document.getElementById('study');
@@ -49,10 +50,10 @@ scene.add(floor);
   scene.add(marks);
 }
 
-const figure = createBody('brown');
+const figure = createBody(SLIM);
 const mouse = figure.group, bones = figure.bones, materials = figure.materials;
 scene.add(mouse);
-// ---------- shell fur, to compare with the spikes: the furred skin drawn over and over, each copy a little further out, each showing only a sprinkle of dots that stack up into hairs ----------
+// ---------- shell fur: the furred skin drawn over and over, each copy a little further out, each showing only a sprinkle of dots that stack up into hairs ----------
 const SHELLS = 24, FUR_LONG = 0.0085;
 const FURRY = ['fur', 'belly', 'muzzle', 'tan', 'guard'];
 let fur = null;
@@ -65,7 +66,7 @@ async function mascot(on) {
     const own = geometryOf((await import('./mouse_mascot.js')).default);
     const steps = new THREE.DataTexture(new Uint8Array([196, 255, 255]), 3, 1, THREE.RedFormat);
     steps.needsUpdate = true;
-    const fill = DATA.mesh.groups.map(([name]) => name === 'eye' ? new THREE.MeshStandardMaterial({ color: PAINT.eye, roughness: 0.12, side: THREE.DoubleSide })
+    const fill = DATA.groups.map(name => name === 'eye' ? new THREE.MeshStandardMaterial({ color: PAINT.eye, roughness: 0.12, side: THREE.DoubleSide })
       : new THREE.MeshToonMaterial({ color: PAINT[name] ?? 0xffffff, emissive: PAINT[name] === undefined ? 0x20252c : 0x000000, gradientMap: steps, side: THREE.DoubleSide }));          // (a cool glow against the warm lamp: paper white)
     const made = [fill].map(materials_ => {
       const part = new THREE.SkinnedMesh(own, materials_);
@@ -87,22 +88,16 @@ async function mascot(on) {
   mesh.layers.set(on ? 1 : 0);          // (not drawn, but its bones' passengers still are: hiding it hid the tuft)
 }
 
-async function shellFur(on) {
-  const mesh = figure.mesh, original = mesh.geometry;
+function shellFur(on) {
+  const mesh = figure.mesh;
   if (!fur) {
     if (!on) return;
-    // the other body: less flesh on the same bones, smaller ears, no spikes
-    const slim = geometryOf((await import('./mouse_study_slim.js')).default);
-    const body = new THREE.SkinnedMesh(slim, materials);
-    body.bind(mesh.skeleton, mesh.bindMatrix);
-    body.frustumCulled = false;
-    body.castShadow = body.receiveShadow = true;
-    figure.group.add(body);
+    const slim = mesh.geometry;
     // ... and the furred part of its skin, for the layers
     const corners = slim.index.array, list = [], skin = new THREE.BufferGeometry();
     for (const name of Object.keys(slim.attributes)) skin.setAttribute(name, slim.attributes[name]);
     for (const g of slim.groups) {
-      if (!FURRY.includes(DATA.mesh.groups[g.materialIndex]?.[0])) continue;
+      if (!FURRY.includes(DATA.groups[g.materialIndex])) continue;
       skin.addGroup(list.length, g.count, g.materialIndex);
       for (let k = g.start; k < g.start + g.count; k++) list.push(corners[k]);
     }
@@ -128,7 +123,7 @@ async function shellFur(on) {
     const eyes = ['eye.L', 'eye.R'].map(n => HEAD[index[n]].clone());
     for (let n = 1; n <= SHELLS; n++) {
       const high = n / SHELLS;
-      const mats = DATA.mesh.groups.map(([name], i) => {
+      const mats = DATA.groups.map((name, i) => {
         const m = new THREE.MeshStandardMaterial({ color: materials[i].color, roughness: 0.95, side: THREE.DoubleSide });
         m.visible = FURRY.includes(name);
         m.onBeforeCompile = shader => {
@@ -156,10 +151,8 @@ async function shellFur(on) {
       figure.group.add(shell);
       layers.push(shell);
     }
-    fur = { body, layers };
+    fur = { layers };
   }
-  mesh.visible = !on;
-  fur.body.visible = on;
   for (const shell of fur.layers) shell.visible = on;
 }
 
@@ -192,7 +185,7 @@ window.addEventListener('keydown', e => {
   if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'Space'].includes(key)) return;
   if (onBranch && !['KeyW', 'KeyS'].includes(key)) return;
   e.preventDefault();
-  if (chosen !== 'keys') { gear = act === 'back' ? -1 : Math.max(0, GEARS.indexOf(act)); chosen = 'keys'; for (const other of bar.children) if (other.dataset.key && !['bones', 'look', 'fuzzy', 'mascot'].includes(other.dataset.key)) other.setAttribute('aria-pressed', 'false'); }
+  if (chosen !== 'keys') { gear = act === 'back' ? -1 : Math.max(0, GEARS.indexOf(act)); chosen = 'keys'; for (const other of bar.children) if (other.dataset.key && !['bones', 'look', 'mascot'].includes(other.dataset.key)) other.setAttribute('aria-pressed', 'false'); }
   keysDown.add(key);
   if (e.repeat) return;
   if (['KeyW', 'KeyS', 'Space'].includes(key)) posed = null;
@@ -631,18 +624,26 @@ function body_() {
 function begin(name) { act = name; since = 0; }
 
 // ---------- STL: the pose as it is now (whiskers and the paper-thin face details are left off: nothing a printer could make) ----------
-function printable() {
-  const inked = ink && ink.parts[0].visible, mesh = inked ? ink.parts[0] : figure.mesh;
+let solid = null;
+async function printable() {
+  const inked = ink && ink.parts[0].visible;
+  if (!inked && !solid) {
+    solid = new THREE.SkinnedMesh(geometryOf((await import('./mouse_full.js')).default), figure.materials);
+    solid.bind(figure.mesh.skeleton, figure.mesh.bindMatrix);
+    solid.visible = false;
+    figure.group.add(solid);
+  }
+  const mesh = inked ? ink.parts[0] : solid;
   const bone = mesh.geometry.attributes.skinIndex, weight = mesh.geometry.attributes.skinWeight;
   const whisker = i => [0, 1, 2, 3].some(n => weight.getComponent(i, n) > 0.4 && DATA.bones[bone.getComponent(i, n)].startsWith('whisk'));
   const flat = new Set(['muzzle', 'pore', 'lid']);
-  const leaveOut = (three, material, alone) => alone && flat.has(DATA.mesh.groups[material]?.[0]) || three.some(whisker);          // (the muzzle's own skin is painted 'muzzle' too: only the patch laid over it goes)
+  const leaveOut = (three, material, alone) => alone && flat.has(DATA.groups[material]) || three.some(whisker);          // (the muzzle's own skin is painted 'muzzle' too: only the patch laid over it goes)
   mouse.updateMatrixWorld(true);
   return stlOf([{ mesh, leaveOut }], inked ? ink.parts.slice(1) : []);
 }
-function saveStl() {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([printable()], { type: 'model/stl' }));
+async function saveStl() {
+  const stl = await printable(), link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([stl], { type: 'model/stl' }));
   link.download = `mouse_${ink && ink.parts[0].visible ? 'mascot_' : ''}${posed || (act === 'auto' ? 'pose' : act)}.stl`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
@@ -650,7 +651,7 @@ function saveStl() {
 
 const bar = document.createElement('div');
 bar.id = 'bar';
-for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'steer head'], ['fuzzy', 'fuzzy fur'], ['mascot', 'mascot'], ['bones', 'bones'], ['stl', 'save STL (P)']]) {
+for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'steer head'], ['mascot', 'mascot'], ['bones', 'bones'], ['stl', 'save STL (P)']]) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
@@ -663,11 +664,10 @@ for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit']
       button.setAttribute('aria-pressed', String(cleared));
       return;
     }
-    if (key === 'fuzzy' || key === 'mascot') {
+    if (key === 'mascot') {          // (the mascot goes without the fur)
       const on = button.getAttribute('aria-pressed') !== 'true';
-      const other = bar.querySelector(`[data-key="${key === 'fuzzy' ? 'mascot' : 'fuzzy'}"]`);
-      if (on && other.getAttribute('aria-pressed') === 'true') other.click();          // (one costume at a time)
-      (key === 'fuzzy' ? shellFur : mascot)(on);
+      shellFur(!on);
+      mascot(on);
       button.setAttribute('aria-pressed', String(on));
       return;
     }
@@ -688,7 +688,7 @@ for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit']
       return;
     }
     chosen = key;
-    for (const other of bar.children) if (!['bones', 'look', 'fuzzy', 'mascot'].includes(other.dataset.key)) other.setAttribute('aria-pressed', String(other === button));
+    for (const other of bar.children) if (!['bones', 'look', 'mascot'].includes(other.dataset.key)) other.setAttribute('aria-pressed', String(other === button));
     if (key !== 'auto') begin(key);
   });
   bar.appendChild(button);
@@ -697,8 +697,7 @@ const hint = document.createElement('span');
 hint.textContent = 'W faster · S slower, backwards · A D steer · space jump · R stand up · E eat · B branch · F clear floor';
 bar.appendChild(hint);
 document.body.appendChild(bar);
-// the fuzzy one is the one it starts as (her)
-shellFur(true).then(() => bar.querySelector('[data-key="fuzzy"]').setAttribute('aria-pressed', 'true'));
+shellFur(true);
 
 let before = performance.now();
 const view = new THREE.Vector3(0, 0.03, -0.01);

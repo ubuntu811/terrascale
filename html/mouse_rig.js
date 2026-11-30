@@ -5,7 +5,7 @@ import DATA from './mouse_study_data.js';
 
 export const N = DATA.bones.length;
 export const index = Object.fromEntries(DATA.bones.map((name, i) => [name, i]));
-export const HEAD = DATA.mesh.heads.map(h => new THREE.Vector3(...h));
+export const HEAD = DATA.heads.map(h => new THREE.Vector3(...h));
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const ease = t => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
 export { DATA };
@@ -16,31 +16,37 @@ export function time(c, p) { clock = c; phase = p; }
 
 // ---------- the body ----------
 const unpack = (Type, text) => new Type(Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer);
-// a packed skin (the data files) as a geometry; its groups go by DATA.mesh.groups' order of paints when named so
-export function geometryOf(mesh) {
+// a packed skin (the data files) as a geometry; its groups go by DATA.groups' order of paints when named so
+export function geometryOf(skin) {
   const own = new THREE.BufferGeometry();
-  own.setAttribute('position', new THREE.BufferAttribute(unpack(Float32Array, mesh.position), 3));
-  own.setAttribute('normal', new THREE.BufferAttribute(unpack(Int8Array, mesh.normal), 3, true));
-  own.setAttribute('skinIndex', new THREE.BufferAttribute(unpack(Uint8Array, mesh.skinIndex), 4));
-  own.setAttribute('skinWeight', new THREE.BufferAttribute(unpack(Float32Array, mesh.skinWeight), 4));
-  own.setIndex(new THREE.BufferAttribute(unpack(Uint16Array, mesh.index), 1));
-  mesh.groups.forEach(([name, first, count], i) => { const at = DATA.mesh.groups.findIndex(g => g[0] === name); own.addGroup(first, count, at < 0 ? i : at); });
+  own.setAttribute('position', new THREE.BufferAttribute(unpack(Float32Array, skin.position), 3));
+  own.setAttribute('normal', new THREE.BufferAttribute(unpack(Int8Array, skin.normal), 3, true));
+  own.setAttribute('skinIndex', new THREE.BufferAttribute(unpack(Uint8Array, skin.skinIndex), 4));
+  own.setAttribute('skinWeight', new THREE.BufferAttribute(unpack(Float32Array, skin.skinWeight), 4));
+  own.setIndex(new THREE.BufferAttribute(unpack(Uint16Array, skin.index), 1));
+  skin.groups.forEach(([name, first, count], i) => { const at = DATA.groups.indexOf(name); own.addGroup(first, count, at < 0 ? i : at); });
   return own;
 }
-const geometry = geometryOf(DATA.mesh);
 
-// some coats are painted by body region: the same vertices, the triangles grouped differently
-const repainted = Object.fromEntries(Object.entries(DATA.mesh.repaint || {}).map(([coat, paint]) => {
-  const own = new THREE.BufferGeometry();
-  for (const name of Object.keys(geometry.attributes)) own.setAttribute(name, geometry.attributes[name]);
-  own.setIndex(new THREE.BufferAttribute(unpack(Uint16Array, paint.index), 1));
-  paint.groups.forEach(([, first, count], i) => own.addGroup(first, count, i));
-  return [coat, { geometry: own, groups: paint.groups }];
-}));
+// each skin is unpacked once; some coats are painted by body region: the same vertices, the triangles grouped differently
+const unpacked = new Map();
+function shapeOf(skin, coat) {
+  if (!unpacked.has(skin)) unpacked.set(skin, { plain: geometryOf(skin) });
+  const made = unpacked.get(skin), paint = skin.repaint && skin.repaint[coat];
+  if (!paint) return { shape: made.plain, names: DATA.groups };
+  if (!made[coat]) {
+    const own = new THREE.BufferGeometry();
+    for (const name of Object.keys(made.plain.attributes)) own.setAttribute(name, made.plain.attributes[name]);
+    own.setIndex(new THREE.BufferAttribute(unpack(Uint16Array, paint.index), 1));
+    paint.groups.forEach(([, first, count], i) => own.addGroup(first, count, i));
+    made[coat] = own;
+  }
+  return { shape: made[coat], names: paint.groups.map(g => g[0]) };
+}
 
-export function createBody(coat = 'brown') {
-  const { geometry: shape, groups } = repainted[coat] || { geometry, groups: DATA.mesh.groups };
-  const materials = groups.map(([name]) => new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...DATA.coats[coat][name]), roughness: name === 'eye' ? 0.15 : 0.85, side: THREE.DoubleSide }));
+export function createBody(skin, coat = 'brown') {
+  const { shape, names } = shapeOf(skin, coat);
+  const materials = names.map(name => new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...DATA.coats[coat][name]), roughness: name === 'eye' ? 0.15 : 0.85, side: THREE.DoubleSide }));
   const mesh = new THREE.SkinnedMesh(shape, materials);
   const bones = HEAD.map(head => { const b = new THREE.Bone(); b.position.copy(head); mesh.add(b); return b; });
   mesh.updateMatrixWorld(true);
@@ -52,7 +58,7 @@ export function createBody(coat = 'brown') {
   return {
     group, mesh, bones, materials,
     show(pose) { fists(pose); for (let i = 0; i < N; i++) { bones[i].position.copy(pose.p[i]); bones[i].quaternion.copy(pose.q[i]); } },
-    eyes(open) { materials.forEach((m, i) => { if (groups[i][0] === 'eye') m.visible = open; }); },
+    eyes(open) { materials.forEach((m, i) => { if (names[i] === 'eye') m.visible = open; }); },
   };
 }
 

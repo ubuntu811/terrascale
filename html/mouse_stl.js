@@ -10,21 +10,20 @@ export function stlOf(skinned, solid, scale = 1) {
     const geometry = mesh.geometry, position = geometry.attributes.position, list = geometry.index ? geometry.index.array : null;
     const done = [], at = i => done[i] || (done[i] = place(v.fromBufferAttribute(position, i), i).applyMatrix4(mesh.matrixWorld).clone());
     const count = list ? list.length : position.count, groups = geometry.groups.length ? geometry.groups : [{ start: 0, count, materialIndex: 0 }];
-    // loose flaps (the fur spikes: a handful of triangles joined to nothing) are left off
-    const root = Array.from({ length: position.count }, (_, i) => i), find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, size = {};
+    // which pieces are of one paint alone (patches laid over the skin): joined by their triangles and by place
+    const root = Array.from({ length: position.count }, (_, i) => i), find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
     for (let k = 0; k < count; k += 3) for (const n of [1, 2]) root[find(list ? list[k + n] : k + n)] = find(list ? list[k] : k);
     const same = new Map();          // (the data keeps a vertex per colour: points in the same place are the same point)
     for (let i = 0; i < position.count; i++) {
       const place_ = `${position.getX(i).toFixed(6)} ${position.getY(i).toFixed(6)} ${position.getZ(i).toFixed(6)}`;
       if (same.has(place_)) root[find(i)] = find(same.get(place_)); else same.set(place_, i);
     }
-    for (let k = 0; k < count; k += 3) { const r = find(list ? list[k] : k); size[r] = (size[r] || 0) + 1; }
     const kinds = {};
     for (const g of groups) for (let k = g.start; k < Math.min(g.start + g.count, count); k += 3) (kinds[find(list ? list[k] : k)] ||= new Set()).add(g.materialIndex);
     for (const g of groups) {
       for (let k = g.start; k < Math.min(g.start + g.count, count); k += 3) {
         const three = [0, 1, 2].map(n => list ? list[k + n] : k + n);
-        if (size[find(three[0])] >= 8 && (!leaveOut || !leaveOut(three, g.materialIndex, kinds[find(three[0])].size === 1))) corners.push(...three.map(at));
+        if (!leaveOut || !leaveOut(three, g.materialIndex, kinds[find(three[0])].size === 1)) corners.push(...three.map(at));
       }
     }
   };
