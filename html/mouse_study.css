@@ -1,0 +1,6 @@
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #12181A; }
+#study { display: block; width: 100%; height: 100%; }
+#bar { position: fixed; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+#bar button { font: 13px sans-serif; color: #E9E4DA; background: #1A2225; border: 1px solid #2A3336; border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+#bar button[aria-pressed="true"] { border-color: #C08650; }
+#bar span { font: 13px sans-serif; color: #8B958F; align-self: center; margin-left: 6px; }

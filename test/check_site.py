@@ -121,6 +121,9 @@ def main():
             browser = p.chromium.launch()
             check_page(browser, base_url, "/", "index", deep_checks=True)
             check_page(browser, base_url, "/corns/", "corns")
+            check_page(browser, base_url, "/mouse_sim.html", "mouse_sim")
+            check_page(browser, base_url, "/mouse_sim", "mouse_sim (short address)")
+            check_page(browser, base_url, "/mouse_study.html", "mouse_study")
             browser.close()
     finally:
         server.shutdown()
