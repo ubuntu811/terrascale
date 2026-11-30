@@ -597,6 +597,36 @@ export function draped(t, R, doze = 1, slope = null) {
   return pose;
 }
 
+// ---------- sat on its haunches, front paws down in front like a little cat (her drawing: "are we missing a sit pose?"), the tail laid round beside it ----------
+export function sitting(t, a) {
+  const breath = Math.sin(t * 2.4);
+  const turns = { hips: [-0.52 * a, 0, 0], ...face(t) };
+  SPINE.forEach((name, i) => { turns[name] = [i < 5 ? (0.012 + 0.006 * breath) * a * (i < 2 ? 1 : -0.4) : 0, 0, 0]; });
+  turns.neck1 = [0.16 * a, 0.05 * a, 0];
+  turns.neck2 = [0.18 * a, 0.08 * a, 0];
+  turns.head = [(0.20 + 0.03 * Math.sin(t * 0.9)) * a, (0.14 + 0.10 * Math.sin(t * 0.5)) * a, 0.05 * a];          // (a little to one side)
+  const pose = solve(turns, new THREE.Vector3(0, -0.0235 * a, -0.002 * a));
+  for (const side of ['L', 'R']) {
+    const ankle = HEAD[index['hindfoot.' + side]], sx = Math.sign(ankle.x);
+    reach(pose, side, HIND, ankle.clone().add(new THREE.Vector3(sx * 0.0045 * a, 0, 0.016 * a)), turnY(sx * 0.38 * a), 0.9 * a);          // folded under, feet forward, knees out
+    const shoulder = pose.p[index['upperarm.' + side]], paw = index['paw.' + side];
+    const down = new THREE.Vector3(Math.sign(HEAD[paw].x) * 0.0105, HEAD[paw].y, shoulder.z + 0.005);
+    reach(pose, side, FRONT, pose.p[paw].clone().lerp(down, a), turnY(Math.sign(HEAD[paw].x) * 0.12 * a), 0.25 * a);
+  }
+  // the tail back, round, and forward again on one side
+  const root = pose.p[index[TAIL[0]]];
+  let far = 0, x = root.x, z = root.z;
+  layTail(pose, TAIL.map((name, n) => {
+    const piece = n ? HEAD[index[name]].distanceTo(HEAD[index[TAIL[n - 1]]]) : 0;
+    far += piece;
+    const heading = Math.PI - Math.PI * 0.98 * ease(far / 0.125);          // (from +z: straight back first)
+    x += Math.sin(heading) * piece;
+    z += Math.cos(heading) * piece;
+    return new THREE.Vector3(x, root.y + (0.0032 - root.y) * ease(far / 0.035) + 0.0015 * Math.max(0, Math.sin(t * 0.7 - far * 30)) * ease((far - 0.09) / 0.04), z);
+  }), a);
+  return pose;
+}
+
 // ---------- the trot: a diagonal pair down, a short float, the other pair, a float (her: "2 legs -> short flying phase -> 2 legs") ----------
 export const TROT = { stride: 0.062, time: 0.48 };
 export const trotting = u => diagonals(u, PLAIN);

@@ -2,8 +2,9 @@
 // Skin and bones come from mouse_study_data.js; the walk's leg movement is the other mouse's (the leg joints are in the same places).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, leaping, jumping, galloping, geometryOf, loping, LOPE, strutting, flying, FLY, draped, trotting, creeping, CREEP, reach, lean, footPoints, flatten, step_,
+import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, leaping, jumping, galloping, geometryOf, sitting, loping, LOPE, strutting, flying, FLY, draped, trotting, creeping, CREEP, reach, lean, footPoints, flatten, step_,
   swivel, sway, turnHead, heels, settle, footing, SEED, grip, clearance, turnY, face, SPINE, TAIL, JUMP, GALLOP, TROT, LEAP, HIND, FRONT, WALK, CROUCH, walking } from './mouse_rig.js';
+import { PAINT, features } from './mouse_ink.js';
 
 // ---------- the scene ----------
 const canvas = document.getElementById('study');
@@ -54,7 +55,7 @@ scene.add(mouse);
 const SHELLS = 24, FUR_LONG = 0.0085;
 const FURRY = ['fur', 'belly', 'muzzle', 'tan', 'guard'];
 let fur = null;
-// ---------- the mascot: the line drawing that started it, in ink (white with a black outline) on the same skeleton, so it walks and curls as the others do ----------
+// ---------- the mascot: the line drawing that started it, in paper white on the same skeleton, so it walks and curls as the others do ----------
 let ink = null;
 async function mascot(on) {
   const mesh = figure.mesh;
@@ -63,17 +64,9 @@ async function mascot(on) {
     const own = geometryOf((await import('./mouse_mascot.js')).default);
     const steps = new THREE.DataTexture(new Uint8Array([196, 255, 255]), 3, 1, THREE.RedFormat);
     steps.needsUpdate = true;
-    const PAINT = { pink: 0xf6d9d6, nose: 0x1b1b1b, eye: 0x050505, claw: 0x1b1b1b, pore: 0x1b1b1b, lid: 0x111111 };
     const fill = DATA.mesh.groups.map(([name]) => name === 'eye' ? new THREE.MeshStandardMaterial({ color: PAINT.eye, roughness: 0.12, side: THREE.DoubleSide })
       : new THREE.MeshToonMaterial({ color: PAINT[name] ?? 0xffffff, emissive: PAINT[name] === undefined ? 0x20252c : 0x000000, gradientMap: steps, side: THREE.DoubleSide }));          // (a cool glow against the warm lamp: paper white)
-    // the outline: the same skin a hair bigger, only its far side, in black
-    const line = DATA.mesh.groups.map(([name]) => {
-      const m = new THREE.MeshBasicMaterial({ color: 0x14110f, side: THREE.BackSide });
-      m.visible = !['eye', 'claw', 'pore', 'lid'].includes(name);
-      m.onBeforeCompile = shader => { shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * 0.00085;'); };
-      return m;
-    });
-    const made = [fill, line].map(materials_ => {
+    const made = [fill].map(materials_ => {
       const part = new THREE.SkinnedMesh(own, materials_);
       part.bind(mesh.skeleton, mesh.bindMatrix);
       part.frustumCulled = false;
@@ -81,31 +74,12 @@ async function mascot(on) {
       return part;
     });
     made[0].castShadow = true;
-    // the tuft on its head, its smile and the sparkle in its eyes, drawn on: each laid on the skin found by looking straight at it, and riding its bone
-    const still = new THREE.Mesh(own, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), look = new THREE.Raycaster(), head = HEAD[index.head];
-    still.updateMatrixWorld();
-    const onSkin = (from, way) => { look.set(from, way); const hit = look.intersectObject(still)[0]; return hit ? hit.point.clone().addScaledVector(way, -0.0006) : null; };
-    const fromAbove = (x, z) => onSkin(new THREE.Vector3(x, 0.3, z), new THREE.Vector3(0, -1, 0));
-    const fromFront = (x, y) => onSkin(new THREE.Vector3(x, y, 0.3), new THREE.Vector3(0, 0, -1));
-    const black = new THREE.MeshBasicMaterial({ color: 0x14110f });
-    const ride = (thing, bone) => { thing.position.sub(HEAD[index[bone]]); figure.bones[index[bone]].add(thing); return thing; };
-    const stroke = (points, thick) => ride(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, thick, 6), black), 'head');
-    const drawn = [];
-    const crown = fromAbove(0, head.z + 0.004);
-    if (crown) for (const k of [-1, 0, 1]) drawn.push(stroke([crown.clone().add(new THREE.Vector3(0, -0.001, -0.001)), crown.clone().add(new THREE.Vector3(k * 0.0028, 0.0055, 0.0015)), crown.clone().add(new THREE.Vector3(k * 0.0062, 0.0078 - Math.abs(k) * 0.0012, 0.0068))], 0.00055));
-    // the smile: a little way under the nose
-    let tip = 0, height = 0;
-    for (let y = 0.030; y < 0.062; y += 0.001) { const p = fromFront(0.0004, y); if (p && p.z > tip) { tip = p.z; height = y; } }
-    const smile = [-0.0058, -0.0036, -0.0014, 0, 0.0014, 0.0036, 0.0058].map(x => fromFront(x, height - 0.0092 + 62 * x * x)).filter(Boolean);
-    if (smile.length > 3) drawn.push(stroke(smile, 0.00050));
-    for (const side of ['L', 'R']) {          // a white dot high on each eye
-      const eye = HEAD[index['eye.' + side]], sx = Math.sign(eye.x);
-      const way = new THREE.Vector3(-sx * 0.75, -0.28, -0.60).normalize(), spot = onSkin(eye.clone().addScaledVector(way, -0.05), way);
-      if (!spot) continue;
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.00105, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      dot.position.copy(spot);
-      drawn.push(ride(dot, 'eye.' + side));
-    }
+    const drawn = features(own).map(thing => {
+      const bone = thing.userData.bone;
+      thing.position.sub(HEAD[index[bone]]);
+      figure.bones[index[bone]].add(thing);
+      return thing;
+    });
     ink = { parts: [...made, ...drawn] };
   }
   for (const part of ink.parts) part.visible = on;
@@ -144,6 +118,10 @@ async function shellFur(on) {
         total += w;
       }
       long[i] = total ? sum / total : 1;
+      // the ears: half a millimetre of fuzz, no more (her), root and rim alike
+      let ear = 0;
+      for (let k = 0; k < 4; k++) if (DATA.bones[bone.getComponent(i, k)].startsWith('ear')) ear += share.getComponent(i, k);
+      if (ear > 0.08) long[i] = Math.min(long[i], 0.5 / (FUR_LONG * 1000));
     }
     skin.setAttribute('furLong', new THREE.BufferAttribute(long, 1));
     const eyes = ['eye.L', 'eye.R'].map(n => HEAD[index[n]].clone());
@@ -418,7 +396,7 @@ function findLog() {
 // something too tall to step over, and room to land beyond it: it just jumps over (her: "rl mouse would just jump over it")
 let over = null;
 function lookForHop(speed) {
-  if (over || onBranch || cleared || speed < 0.03 || dir < 0 || gripping > 0.1 || log_ && gripping > 0 || at.jump >= 0 || at.leap >= 0 || at.curl > 0.01 || at.up > 0.01 || at.eat > 0.01) return;
+  if (over || onBranch || cleared || speed < 0.11 || Math.max(at.trot, at.run) < 0.5 || dir < 0 || gripping > 0.1 || log_ && gripping > 0 || at.jump >= 0 || at.leap >= 0 || at.curl > 0.01 || at.up > 0.01 || at.eat > 0.01) return;
   const fx = Math.sin(heading), fz = Math.cos(heading), h = d => heightAt(mouse.position.x + fx * d, mouse.position.z + fz * d), here = h(0);
   let near = null, top = 0;
   for (let d = 0.045; d <= 0.075 && near === null; d += 0.005) if (h(d) - here > 0.022) near = d;
@@ -447,7 +425,7 @@ function hopping(pose, dt) {
   return shown;
 }
 
-const who = () => ({ group: mouse, heading, under, ground: heightAt, free: at.curl < 0.01 && at.up < 0.01 && at.eat < 0.01 && at.jump < 0 && at.leap < 0 });
+const who = () => ({ group: mouse, heading, under, ground: heightAt, free: at.curl < 0.01 && at.up < 0.01 && at.eat < 0.01 && at.sit < 0.01 && at.jump < 0 && at.leap < 0 });
 
 function floorOrLog(pose, dt) {
   const found = findLog();
@@ -472,24 +450,14 @@ function floorOrLog(pose, dt) {
 // ---------- its eyes go where it is going: the head turns to the nearest thing ahead ----------
 const gaze = { yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, at: null, since: 0, seen: [] };
 
-// the pointer: while it has moved lately the mouse watches it (to try the head out by hand)
+// the pointer: while it has moved lately it steers the head (to try the head out by hand)
 const stepping = { planted: {} };
 const pointer = { at: new THREE.Vector2(), moved: -Infinity, on: true };
 canvas.addEventListener('pointermove', e => { pointer.at.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2); pointer.moved = performance.now(); });
 canvas.addEventListener('pointerleave', () => { pointer.moved = -Infinity; });
-const ray = new THREE.Raycaster();
-function towardsPointer(pose) {
-  mouse.updateMatrixWorld();
-  const head = pose.p[index.head].clone().applyMatrix4(mouse.matrixWorld);
-  // a point "on the glass": on the pointer's ray, a little nearer to you than the head
-  ray.setFromCamera(pointer.at, camera);
-  const facing = camera.getWorldDirection(new THREE.Vector3());
-  const glass = new THREE.Plane().setFromNormalAndCoplanarPoint(facing, head.clone().addScaledVector(facing, -0.07));
-  const spot = ray.ray.intersectPlane(glass, new THREE.Vector3());
-  if (!spot) return null;
-  const d = mouse.worldToLocal(spot).sub(pose.p[index.head]);
-  const yaw = Math.atan2(d.x, d.z), behind = clamp((2.7 - Math.abs(yaw)) / 0.6, 0, 1);          // (right behind it: it gives up rather than flicking from side to side)
-  return { yaw: clamp(yaw, -1.65, 1.65) * behind, pitch: clamp(Math.atan2(-d.y, Math.hypot(d.x, d.z)), -1.0, 0.8) * behind };
+// the head is steered with it, relative to its body: middle of the window is straight ahead, left and right turn it that way (its own left and right), up and down tip it
+function towardsPointer() {
+  return { yaw: -clamp(pointer.at.x * 1.4, -1, 1) * 1.65, pitch: -clamp(pointer.at.y * 1.3, -1, 1) * 0.9 };          // (yaw + is to its left, pitch + is down)
 }
 function interesting() {
   const out = [];
@@ -516,7 +484,7 @@ function watch(pose, dt) {
   const moving = Math.max(at.creep, at.walk, at.trot, at.run);
   gaze.since += dt;
   let want = null;
-  const mine = pointer.on && performance.now() - pointer.moved < 6000 ? towardsPointer(pose) : null;
+  const mine = pointer.on && performance.now() - pointer.moved < 15000 ? towardsPointer() : null;
   if (!mine && moving > 0.2 && at.jump < 0 && !onBranch) {
     const things_ = interesting();
     // looks at one thing for a moment, then at something it has not just looked at
@@ -589,14 +557,14 @@ const SHOW = [['stand', 3], ['creep', 7], ['left', 5], ['right', 7], ['stand', 2
 let chosen = 'auto', step = 0, since = 0, act = 'stand', clock = 0, phase = 0, stride = 0, trotPhase = 0, creepPhase = 0;
 // where the body is: how far curled to a side (-1 right .. 1 left), asleep (0..1), walking (0..1). Each moves at its own pace, and only from straight into another
 let dir = 1;          // which way the legs are going: 1 forwards, -1 backing
-const at = { drape: 0, high: 0, soar: 0, fast: 0, bend: 0, curl: 0, creep: 0, walk: 0, trot: 0, run: 0, up: 0, eat: 0, jump: -1, leap: -1 };          // (leap: 0..1 through a running jump)          // (jump: seconds into it, -1 when not)
+const at = { sit: 0, drape: 0, high: 0, soar: 0, fast: 0, bend: 0, curl: 0, creep: 0, walk: 0, trot: 0, run: 0, up: 0, eat: 0, jump: -1, leap: -1 };          // (leap: 0..1 through a running jump)          // (jump: seconds into it, -1 when not)
 const toward = (v, goal, most) => v + clamp(goal - v, -most, most);
 
 function advance(dt) {
   if (at.leap >= 0 && (at.leap += dt / LEAP) >= 1) at.leap = -1;
   const side = act === 'left' ? 1 : act === 'right' ? -1 : 0;
   const still = at.creep < 0.001 && at.walk < 0.001 && at.trot < 0.001 && at.run < 0.001 && at.jump < 0;
-  const upright = at.curl < 0.001 && at.up < 0.001 && at.eat < 0.001 && still, straight = Math.abs(at.bend) < 0.001;
+  const upright = at.curl < 0.001 && at.up < 0.001 && at.eat < 0.001 && at.sit < 0.001 && still, straight = Math.abs(at.bend) < 0.001;
   if (at.jump >= 0) {
     at.jump += dt;
     if (at.jump >= JUMP.time) {          // landed: the mouse is that much further on
@@ -609,7 +577,8 @@ function advance(dt) {
   at.bend = toward(at.bend, upright ? side : 0, 0.75 * dt);
   at.curl = toward(at.curl, act === 'sleep' && !onBranch && !(log_ && gripping > 0.5) && straight && still && at.up < 0.001 && at.eat < 0.001 ? 1 : 0, 0.4 * dt);
   const settled = straight && still && at.curl < 0.001;
-  at.up = toward(at.up, act === 'up' && settled && at.eat < 0.001 ? 1 : 0, 1.1 * dt);
+  at.up = toward(at.up, act === 'up' && settled && at.eat < 0.001 && at.sit < 0.001 ? 1 : 0, 1.1 * dt);
+  at.sit = toward(at.sit, act === 'sit' && settled && at.up < 0.001 && at.eat < 0.001 ? 1 : 0, 1.1 * dt);
   at.eat = toward(at.eat, act === 'eat' && settled && at.up < 0.001 ? 1 : 0, 1.1 * dt);
   const free = straight && at.curl < 0.001 && at.up < 0.001 && at.eat < 0.001 && at.jump < 0;
   // backwards is the walk played the other way round: it comes to a stop before changing direction
@@ -629,6 +598,7 @@ function body_() {
   let pose;
   if (at.up > 0) return rearing(clock, ease(at.up));
   if (at.eat > 0) return eating(clock, ease(at.eat));
+  if (at.sit > 0) return sitting(clock, ease(at.sit));
   if (at.curl > 0) pose = curled(clock, ease(at.curl));
   else pose = croissant(clock, at.bend >= 0 ? 1 : -1, Math.abs(at.bend));
   const solved = solve(pose.turns, pose.root);
@@ -647,7 +617,7 @@ function begin(name) { act = name; since = 0; }
 
 const bar = document.createElement('div');
 bar.id = 'bar';
-for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'watch pointer'], ['fuzzy', 'fuzzy fur'], ['mascot', 'mascot'], ['bones', 'bones']]) {
+for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit'], ['left', 'turn left'], ['right', 'turn right'], ['back', 'back'], ['creep', 'creep'], ['walk', 'walk'], ['strut', 'walk 3'], ['trot', 'trot'], ['fly', 'fast trot'], ['lope', 'slow gallop'], ['gallop', 'gallop'], ['jump', 'jump'], ['up', 'stand up'], ['eat', 'eat'], ['sleep', 'sleep'], ['branch', 'branch'], ['floor', 'clear floor'], ['look', 'steer head'], ['fuzzy', 'fuzzy fur'], ['mascot', 'mascot'], ['bones', 'bones']]) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
@@ -693,6 +663,8 @@ const hint = document.createElement('span');
 hint.textContent = 'W faster · S slower, backwards · A D steer · space jump · R stand up · E eat · B branch · F clear floor';
 bar.appendChild(hint);
 document.body.appendChild(bar);
+// the fuzzy one is the one it starts as (her)
+shellFur(true).then(() => bar.querySelector('[data-key="fuzzy"]').setAttribute('aria-pressed', 'true'));
 
 let before = performance.now();
 const view = new THREE.Vector3(0, 0.03, -0.01);
