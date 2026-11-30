@@ -2,7 +2,7 @@
 // Skin and bones come from mouse_study_data.js; the walk's leg movement is the other mouse's (the leg joints are in the same places).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, leaping, jumping, galloping, geometryOf, sitting, loping, LOPE, strutting, flying, FLY, draped, trotting, creeping, CREEP, reach, lean, footPoints, flatten, step_,
+import { DATA, N, index, HEAD, clamp, ease, time, createBody, solve, croissant, curled, mix, tuck, rearing, eating, leaping, jumping, galloping, geometryOf, colliderOf, sitting, loping, LOPE, strutting, flying, FLY, draped, trotting, creeping, CREEP, reach, lean, footPoints, flatten, step_,
   swivel, sway, turnHead, heels, settle, footing, SEED, grip, clearance, turnY, face, SPINE, TAIL, JUMP, GALLOP, TROT, LEAP, HIND, FRONT, WALK, CROUCH, walking } from './mouse_rig.js';
 import { PAINT, features } from './mouse_ink.js';
 import { stlOf } from './mouse_stl.js';
@@ -82,8 +82,9 @@ async function mascot(on) {
       figure.bones[index[bone]].add(thing);
       return thing;
     });
-    ink = { parts: [...made, ...drawn] };
+    ink = { parts: [...made, ...drawn], collider: colliderOf(own), own: figure.collider };
   }
+  figure.collider = on ? ink.collider : ink.own;
   for (const part of ink.parts) part.visible = on;
   mesh.layers.set(on ? 1 : 0);          // (not drawn, but its bones' passengers still are: hiding it hid the tuft)
 }
@@ -447,7 +448,7 @@ const gaze = { yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, at: null, since: 0, seen: [
 
 // the pointer: while it has moved lately it steers the head (to try the head out by hand)
 const stepping = { planted: {} };
-const pointer = { at: new THREE.Vector2(), moved: -Infinity, on: true };
+const pointer = { at: new THREE.Vector2(), moved: -Infinity, on: false };          // (off until asked for: her)
 canvas.addEventListener('pointermove', e => { pointer.at.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2); pointer.moved = performance.now(); });
 canvas.addEventListener('pointerleave', () => { pointer.moved = -Infinity; });
 // the nose follows it as seen on screen: pointer on the nose is straight ahead, from any camera angle
@@ -561,11 +562,11 @@ function show(pose) {
 }
 
 // ---------- what it does ----------
-const SHOW = [['stand', 3], ['creep', 7], ['left', 5], ['right', 7], ['stand', 2], ['walk', 4], ['strut', 4], ['trot', 5], ['fly', 5], ['lope', 5], ['gallop', 6], ['stand', 3], ['jump', 2.5], ['up', 5], ['eat', 7], ['sleep', 11], ['stand', 3]];
-let chosen = 'auto', step = 0, since = 0, act = 'stand', clock = 0, phase = 0, stride = 0, trotPhase = 0, creepPhase = 0;
+const SHOW = [['sit', 5], ['stand', 3], ['creep', 7], ['left', 5], ['right', 7], ['stand', 2], ['walk', 4], ['strut', 4], ['trot', 5], ['fly', 5], ['lope', 5], ['gallop', 6], ['stand', 3], ['jump', 2.5], ['up', 5], ['eat', 7], ['sleep', 11], ['stand', 3]];
+let chosen = 'auto', step = 0, since = 0, act = 'sit', clock = 0, phase = 0, stride = 0, trotPhase = 0, creepPhase = 0;
 // where the body is: how far curled to a side (-1 right .. 1 left), asleep (0..1), walking (0..1). Each moves at its own pace, and only from straight into another
 let dir = 1;          // which way the legs are going: 1 forwards, -1 backing
-const at = { sit: 0, drape: 0, high: 0, soar: 0, fast: 0, bend: 0, curl: 0, creep: 0, walk: 0, trot: 0, run: 0, up: 0, eat: 0, jump: -1, leap: -1 };          // (leap: 0..1 through a running jump)          // (jump: seconds into it, -1 when not)
+const at = { sit: 1, drape: 0, high: 0, soar: 0, fast: 0, bend: 0, curl: 0, creep: 0, walk: 0, trot: 0, run: 0, up: 0, eat: 0, jump: -1, leap: -1 };          // (leap: 0..1 through a running jump)          // (jump: seconds into it, -1 when not)
 const toward = (v, goal, most) => v + clamp(goal - v, -most, most);
 
 function advance(dt) {
@@ -656,7 +657,7 @@ for (const [key, label] of [['auto', 'auto'], ['stand', 'stand'], ['sit', 'sit']
   button.type = 'button';
   button.textContent = label;
   button.dataset.key = key;
-  button.setAttribute('aria-pressed', String(key === 'auto' || key === 'look'));
+  button.setAttribute('aria-pressed', String(key === 'auto'));
   button.addEventListener('click', () => {
     if (key === 'stl') { saveStl(); return; }
     if (key === 'floor') {

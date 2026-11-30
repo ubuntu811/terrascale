@@ -44,6 +44,54 @@ function shapeOf(skin, coat) {
   return { shape: made[coat], names: paint.groups.map(g => g[0]) };
 }
 
+// ---------- ears collide with the body (her), they do not pass into it ----------
+// from a skin at rest: the outer part of each ear as points about its joint, and the body as balls about the spine and haunches
+export function colliderOf(geometry) {
+  const at = geometry.attributes.position, bone = geometry.attributes.skinIndex, weight = geometry.attributes.skinWeight, p = new THREE.Vector3();
+  const ears = { L: [], R: [] }, around = {};
+  for (let i = 0; i < at.count; i++) {
+    let main = 0, most = 0;
+    for (let k = 0; k < 4; k++) if (weight.getComponent(i, k) > most) { most = weight.getComponent(i, k); main = bone.getComponent(i, k); }
+    const name = DATA.bones[main];
+    p.fromBufferAttribute(at, i).sub(HEAD[main]);
+    if (name.startsWith('ear.') && most > 0.9) ears[name.slice(4)].push(p.clone());
+    else if (/^(hips|lumbar|thorax|thigh)/.test(name) && most > 0.4) (around[main] ||= []).push(p.length());
+  }
+  for (const side of ['L', 'R']) {          // the rim (the root belongs to the head), thinned out
+    const far = Math.max(...ears[side].map(v => v.length()));
+    const rim = ears[side].filter(v => v.length() > 0.55 * far);
+    ears[side] = rim.filter((_, i) => i % Math.max(1, Math.floor(rim.length / 60)) === 0);
+  }
+  const balls = Object.entries(around).map(([i, d]) => [+i, d.sort((a, b) => a - b)[Math.floor(0.45 * d.length)]]);
+  return { ears, balls };
+}
+
+// turns each ear about its joint until its rim is out of the balls
+export function earsOut(pose, collider) {
+  for (const side of ['L', 'R']) {
+    const ear = index['ear.' + side], joint = pose.p[ear];
+    for (let round = 0; round < 8; round++) {
+      const turn = new THREE.Vector3();
+      let count = 0;
+      for (const offset of collider.ears[side]) {
+        const point = offset.clone().applyQuaternion(pose.q[ear]).add(joint);
+        for (const [b, radius] of collider.balls) {
+          const away = point.clone().sub(pose.p[b]), deep = radius - away.length();
+          if (deep <= 0.0004) continue;
+          const arm = point.clone().sub(joint), axis = arm.clone().cross(away.normalize());
+          if (axis.lengthSq() < 1e-10) continue;
+          turn.addScaledVector(axis.normalize(), deep * deep / Math.max(0.006, arm.length()));
+          count += deep;
+        }
+      }
+      if (!count) break;
+      const angle = turn.length() / count;
+      if (angle < 1e-3) break;
+      pose.q[ear] = new THREE.Quaternion().setFromAxisAngle(turn.normalize(), Math.min(0.3, 1.2 * angle)).multiply(pose.q[ear]);
+    }
+  }
+}
+
 export function createBody(skin, coat = 'brown') {
   const { shape, names } = shapeOf(skin, coat);
   const materials = names.map(name => new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...DATA.coats[coat][name]), roughness: name === 'eye' ? 0.15 : 0.85, side: THREE.DoubleSide }));
@@ -57,7 +105,8 @@ export function createBody(skin, coat = 'brown') {
   group.add(mesh);
   return {
     group, mesh, bones, materials,
-    show(pose) { fists(pose); for (let i = 0; i < N; i++) { bones[i].position.copy(pose.p[i]); bones[i].quaternion.copy(pose.q[i]); } },
+    collider: colliderOf(shape),          // (a page that dresses it in another skin gives it that one's)
+    show(pose) { fists(pose); earsOut(pose, this.collider); for (let i = 0; i < N; i++) { bones[i].position.copy(pose.p[i]); bones[i].quaternion.copy(pose.q[i]); } },
     eyes(open) { materials.forEach((m, i) => { if (names[i] === 'eye') m.visible = open; }); },
   };
 }
@@ -603,20 +652,24 @@ export function draped(t, R, doze = 1, slope = null) {
   return pose;
 }
 
-// ---------- sat on its haunches, front paws down in front like a little cat (her drawing: "are we missing a sit pose?"), the tail laid round beside it ----------
+// ---------- sat, hunched into a ball (her photo), front paws together between the hind feet, the tail laid round beside it ----------
+// how it sits: the hips tipped up, the back rounded over, the front paws drawn back between the hind feet (her photo)
+export const SIT = { tip: 1.12, round: 0.355, drop: 0.0205, back: 0.002, hindOn: 0.025, hindOut: 0.0105, frontOn: -0.011, frontOut: 0.0068, lift: 0.22, nose: 0.55 };
 export function sitting(t, a) {
   const breath = Math.sin(t * 2.4);
-  const turns = { hips: [-0.52 * a, 0, 0], ...face(t) };
-  SPINE.forEach((name, i) => { turns[name] = [i < 5 ? (0.012 + 0.006 * breath) * a * (i < 2 ? 1 : -0.4) : 0, 0, 0]; });
-  turns.neck1 = [0.16 * a, 0.05 * a, 0];
-  turns.neck2 = [0.18 * a, 0.08 * a, 0];
-  turns.head = [(0.20 + 0.03 * Math.sin(t * 0.9)) * a, (0.14 + 0.10 * Math.sin(t * 0.5)) * a, 0.05 * a];          // (a little to one side)
-  const pose = solve(turns, new THREE.Vector3(0, -0.0235 * a, -0.002 * a));
+  const turns = { hips: [-SIT.tip * a, 0, 0], ...face(t) };
+  SPINE.slice(0, 5).forEach((name, i) => { turns[name] = [(SIT.round + (0.012 + 0.006 * breath) * (i < 2 ? 1 : -0.4)) * a, 0, 0]; });
+  // neck and head undo what the back did, so it looks ahead
+  const level = (SIT.tip - 5 * SIT.round) / 3 - SIT.lift;
+  turns.neck1 = [(level + 0.00) * a, 0.05 * a, 0];
+  turns.neck2 = [(level + 0.00) * a, 0.08 * a, 0];
+  turns.head = [(level + SIT.nose + 0.01 + 0.03 * Math.sin(t * 0.9)) * a, (0.14 + 0.10 * Math.sin(t * 0.5)) * a, 0.05 * a];          // (a little to one side)
+  const pose = solve(turns, new THREE.Vector3(0, -SIT.drop * a, -SIT.back * a));
   for (const side of ['L', 'R']) {
     const ankle = HEAD[index['hindfoot.' + side]], sx = Math.sign(ankle.x);
-    reach(pose, side, HIND, ankle.clone().add(new THREE.Vector3(sx * 0.0045 * a, 0, 0.016 * a)), turnY(sx * 0.38 * a), 0.9 * a);          // folded under, feet forward, knees out
+    reach(pose, side, HIND, ankle.clone().add(new THREE.Vector3(sx * SIT.hindOut * a, 0, SIT.hindOn * a)), turnY(sx * 0.38 * a), 0.9 * a);          // folded under, feet forward, knees out
     const shoulder = pose.p[index['upperarm.' + side]], paw = index['paw.' + side];
-    const down = new THREE.Vector3(Math.sign(HEAD[paw].x) * 0.0105, HEAD[paw].y, shoulder.z + 0.005);
+    const down = new THREE.Vector3(Math.sign(HEAD[paw].x) * SIT.frontOut, HEAD[paw].y, shoulder.z + SIT.frontOn);
     reach(pose, side, FRONT, pose.p[paw].clone().lerp(down, a), turnY(Math.sign(HEAD[paw].x) * 0.12 * a), 0.25 * a);
   }
   // the tail back, round, and forward again on one side
@@ -734,16 +787,28 @@ export function curlToes(pose, side, names, w) {
   bend(names.length - 1, 0.9);
 }
 
-// lifts the tail over what it crosses: the lift spread along it, so it rises and falls gently and stays in one piece
-export function drape(pose, lift) {
-  const n = TAIL.length, need = lift.slice();
+// lifts the tail over what it crosses: laid joint after joint at its own lengths, no joint turning sharply, so it stays one smooth tail
+const BEND = 0.4;          // the most one stretch of it turns from the one before (radians)
+export function drape(pose, wanted) {
+  const n = TAIL.length, lift = wanted.slice(), need = wanted.slice();
   for (let i = 1; i < n; i++) need.forEach((h, j) => { lift[i] = Math.max(lift[i], h - 0.0005 * (i - j) ** 2); });          // (rounded over a bump, not folded to a point)
   for (let i = 1; i < n; i++) lift[i] = Math.max(lift[i], lift[i - 1] - 0.0035);
   for (let i = n - 2; i >= 0; i--) lift[i] = Math.max(lift[i], lift[i + 1] - 0.0035);
   lift[0] = 0;
   for (let pass = 0; pass < 3; pass++) for (let i = 1; i < n - 1; i++) lift[i] = Math.max(lift[i], (lift[i - 1] + lift[i + 1]) / 2);
-  const old = TAIL.map(name => pose.p[index[name]].clone());
-  TAIL.forEach((name, i) => { pose.p[index[name]] = old[i].clone().setY(old[i].y + lift[i]); });
+  const old = TAIL.map(name => pose.p[index[name]].clone()), laid = [old[0]];
+  // each stretch keeps its own heading; only its slope is chosen, to reach the wanted height
+  let before = null;
+  for (let i = 0; i < n - 1; i++) {
+    const was = old[i + 1].clone().sub(old[i]), length = was.length(), level = Math.hypot(was.x, was.z) || 1e-6;
+    const climb = old[i + 1].y + lift[i + 1] - laid[i].y;
+    const gently = Math.sqrt(2 * BEND * Math.abs(climb) / length) + 0.05;          // (so it can level off in time, not shoot over)
+    let slope = clamp(Math.asin(clamp(climb / length, -0.97, 0.97)), -gently, gently);
+    slope = i ? clamp(slope, before - BEND, before + BEND) : clamp(slope, Math.atan2(was.y, level) - 2 * BEND, Math.atan2(was.y, level) + 2 * BEND);          // (leaving the rump it may lift further)
+    laid.push(new THREE.Vector3(was.x / level * Math.cos(slope), Math.sin(slope), was.z / level * Math.cos(slope)).multiplyScalar(length).add(laid[i]));
+    before = slope;
+  }
+  TAIL.forEach((name, i) => { pose.p[index[name]] = laid[i].clone(); });
   const turn = new THREE.Quaternion();
   TAIL.forEach((name, i) => {
     const j = Math.min(i, n - 2);
@@ -878,16 +943,22 @@ export function settle(pose, dt, who) {
   // the tail over what it crosses: by where each bit of it really is (the tilted mouse's, not the level one's), its own thickness, and between the joints too
   const thick = f => f < 0.12 ? 0.0057 - 0.016 * f : f < 0.5 ? 0.0038 - 0.0034 * (f - 0.12) : Math.max(0.0008, 0.0025 - 0.0036 * (f - 0.5));
   const under_ = p => { const z = p.z * cos - p.y * sin; return who.ground(mouse.position.x + c * p.x + s * z, mouse.position.z - s * p.x + c * z); };
-  for (let pass = 0; pass < 2; pass++) {
-    drape(pose, TAIL.map((name, n) => {
-      let need = 0;
-      for (const j of [-0.5, -0.25, 0, 0.25, 0.5]) {
-        const other = TAIL[clamp(n + Math.sign(j), 0, TAIL.length - 1)], p = pose.p[index[name]].clone().lerp(pose.p[index[other]], Math.abs(j));
-        need = Math.max(need, (under_(p) + thick((n + j) / TAIL.length) + 0.0004 - (base + p.y * cos + p.z * sin)) / cos);
-      }
-      return need;
-    }));
-  }
+  const need = TAIL.map((name, n) => {
+    let most = 0;
+    for (const j of [-0.5, -0.25, 0, 0.25, 0.5]) {
+      const other = TAIL[clamp(n + Math.sign(j), 0, TAIL.length - 1)], p = pose.p[index[name]].clone().lerp(pose.p[index[other]], Math.abs(j));
+      // under where it would lie, and under where it lay last (climbing, it reaches less far)
+      const there = under.at && under.at[n], q = there ? new THREE.Vector3(p.x + there.x, p.y, p.z + there.z) : p;
+      most = Math.max(most, (Math.max(under_(p), under_(q)) + thick((n + j) / TAIL.length) + 0.0004 - (base + p.y * cos + p.z * sin)) / cos);
+    }
+    return most;
+  });
+  // up quickly (not into the wood), down gently
+  const held = under.tail || (under.tail = need.slice());
+  need.forEach((h, n) => { held[n] += (h - held[n]) * Math.min(1, (h > held[n] ? 40 : 6) * dt); });
+  const flat = TAIL.map(name => pose.p[index[name]].clone());
+  drape(pose, held.slice());
+  under.at = TAIL.map((name, n) => pose.p[index[name]].clone().sub(flat[n]));
   mouse.position.y = base;
   mouse.rotation.set(-Math.atan(under.sz), heading, Math.atan(under.sx), 'YXZ');
 }
